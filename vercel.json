@@ -1,7 +1,7 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
-    "installCommand": "pnpm install",
-    "buildCommand": "pnpm --filter '@nupsi/web...' build",
+    "installCommand": "pnpm install --frozen-lockfile",
+    "buildCommand": "pnpm build",
     "outputDirectory": "packages/web/dist",
     "framework": null
 }

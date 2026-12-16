@@ -1,3 +1,5 @@
+> **Historical Nupsi record, preserved for reference.** The checklist below describes upstream behavior. NuPhy Legacy disables writes. Follow the [current hardware policy](docs/HARDWARE_VALIDATION.md).
+
 # Hardware validation procedure
 
 The TypeScript port is validated byte-for-byte against USB captures in

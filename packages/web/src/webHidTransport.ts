@@ -16,23 +16,37 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
+    AIR75,
     HidChannels,
     NuPhyKeyboard,
     PermissionsError,
+    USAGE,
     USAGE_PAGE,
     UnsupportedKeyboardError,
     hidAccessFailureMessage,
-    matchDescriptor,
-} from "@nupsi/core";
+    PRODUCT_ID,
+    VENDOR_ID,
+} from "@nuphy-legacy/core";
 
-function accessError(): PermissionsError {
-    const platform = /Linux/.test(navigator.userAgent) ? "linux" : "web";
-    return new PermissionsError(hidAccessFailureMessage(platform));
+export const WRITES_DISABLED =
+    "Keyboard writes are disabled until complete backups and readback verification are available.";
+
+// A keymap read begins with a feature SET. Allow only the two exact
+// requests. RGB handshakes also use ID 5, so the ID alone is insufficient.
+function isKeymapRequest(report: Uint8Array): boolean {
+    const { win, mac } = AIR75.getKeymapHeader;
+    return [win, mac].some(
+        (header) =>
+            report.length === header.length &&
+            header.every((byte, i) => byte === report[i]),
+    );
 }
 
 /** True if this HIDDevice entry is the NuPhy vendor-specific collection. */
 export function isVendorCollection(device: HIDDevice): boolean {
-    return device.collections.some((c) => c.usagePage === USAGE_PAGE);
+    return device.collections.some(
+        (c) => c.usagePage === USAGE_PAGE && c.usage === USAGE,
+    );
 }
 
 async function openChannels(device: HIDDevice): Promise<HidChannels> {
@@ -40,7 +54,7 @@ async function openChannels(device: HIDDevice): Promise<HidChannels> {
         try {
             await device.open();
         } catch {
-            throw accessError();
+            throw new PermissionsError(hidAccessFailureMessage("web"));
         }
     }
 
@@ -49,10 +63,13 @@ async function openChannels(device: HIDDevice): Promise<HidChannels> {
     // request and data channels are therefore the same device here.
     return {
         async sendRequestReport(report) {
+            if (!isKeymapRequest(report)) {
+                throw new Error(WRITES_DISABLED);
+            }
             await device.sendFeatureReport(report[0]!, report.slice(1));
         },
-        async sendDataReport(report) {
-            await device.sendFeatureReport(report[0]!, report.slice(1));
+        async sendDataReport() {
+            throw new Error(WRITES_DISABLED);
         },
         async receiveDataReport(reportId) {
             // Chrome's returned DataView includes the report ID as byte 0,
@@ -75,13 +92,17 @@ async function openChannels(device: HIDDevice): Promise<HidChannels> {
  * for NuPhy-like devices that are not supported models.
  */
 export function keyboardFromHidDevice(device: HIDDevice): NuPhyKeyboard {
-    const descriptor = matchDescriptor(device.productName);
-    if (descriptor === null) {
+    if (
+        device.vendorId !== VENDOR_ID ||
+        device.productId !== PRODUCT_ID ||
+        device.productName !== AIR75.productString ||
+        !isVendorCollection(device)
+    ) {
         throw new UnsupportedKeyboardError(
-            `No supported keyboards found, but a similar keyboard, '${device.productName}', has been found.\n\nIf you believe this keyboard not being supported is an error, please file a bug report.`,
+            "This read-only preview targets the wired Air75 V1 only.",
         );
     }
-    return new NuPhyKeyboard(descriptor, {
+    return new NuPhyKeyboard(AIR75, {
         productString: device.productName,
         // WebHID does not expose bcdDevice, so firmwareVersion is left
         // undefined in the browser.

@@ -25,12 +25,14 @@ import {
     VENDOR_ID,
     remapsFromKeymap,
     validateYamlKeymap,
-} from "@nupsi/core";
-import YAML from "yaml";
+} from "@nuphy-legacy/core";
 import {
+    WRITES_DISABLED,
     isVendorCollection,
     keyboardFromHidDevice,
 } from "./webHidTransport.js";
+
+export { WRITES_DISABLED };
 
 export interface KeyboardInfo {
     info: string;
@@ -45,9 +47,9 @@ export function isSupported(): boolean {
 }
 
 function adopt(devices: HIDDevice[]): KeyboardInfo | null {
+    keyboard = null;
     const device = devices.find(isVendorCollection) ?? null;
     if (device === null) {
-        keyboard = null;
         return null;
     }
     keyboard = keyboardFromHidDevice(device);
@@ -89,27 +91,20 @@ function requireKeyboard(): NuPhyKeyboard {
     return keyboard;
 }
 
-/** Validates a profile file against the connected keyboard.
- *  rawOk: the web UI now renders and preserves raw entries, and a backup of
- *  the device can legitimately contain them, so loading a file must accept
- *  raw — matching writeConfig. */
+/** A saved profile may contain raw words from named slots. */
 export function validateConfig(yamlText: string): void {
     const kb = requireKeyboard();
     validateYamlKeymap(kb.descriptor, yamlText, "win", { rawOk: true });
     validateYamlKeymap(kb.descriptor, yamlText, "mac", { rawOk: true });
 }
 
-/** Serializes the GUI config and writes it to the keyboard.
- *  rawOk: raw entries can legitimately appear when the config was seeded
- *  from the keyboard's own state (words we cannot name). */
-export async function writeConfig(config: unknown): Promise<void> {
-    const kb = requireKeyboard();
-    await kb.setKeymapFromYaml(YAML.stringify(config), { rawOk: true });
+// Reject before opening a device, even for direct callers outside the UI.
+export async function writeConfig(_config: unknown): Promise<never> {
+    throw new Error(WRITES_DISABLED);
 }
 
-/** Sets a solid RGB backlight colour and effect. Experimental. */
-export async function setLighting(options: LightingOptions): Promise<void> {
-    await requireKeyboard().setLighting(options);
+export async function setLighting(_options: LightingOptions): Promise<never> {
+    throw new Error(WRITES_DISABLED);
 }
 
 export interface CurrentRemaps {

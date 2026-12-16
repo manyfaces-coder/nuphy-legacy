@@ -1,2 +1,8 @@
 packages:
     - "packages/*"
+
+allowBuilds:
+    esbuild: true
+
+# Keep dependency artifacts within this checkout alongside read-only upstreams.
+storeDir: node_modules/.store

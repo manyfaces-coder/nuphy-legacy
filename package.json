@@ -1,5 +1,5 @@
 {
-    "name": "nupsi",
+    "name": "nuphy-legacy",
     "private": true,
     "version": "0.10.0",
     "license": "GPL-3.0-or-later",
@@ -9,15 +9,11 @@
     ],
     "scripts": {
         "gen": "node scripts/gen-data.mjs",
-        "build": "pnpm -r --filter '!@nupsi/web' build",
+        "build": "pnpm --filter @nuphy-legacy/core build && pnpm --filter @nuphy-legacy/web build",
         "test": "vitest run",
-        "lint": "prettier --check . && pnpm build && pnpm --filter @nupsi/web exec tsc --noEmit",
-        "format": "prettier --write ."
-    },
-    "pnpm": {
-        "onlyBuiltDependencies": [
-            "esbuild"
-        ]
+        "lint": "prettier --check . && pnpm typecheck",
+        "format": "prettier --write .",
+        "typecheck": "pnpm --filter @nuphy-legacy/core build && pnpm --filter @nuphy-legacy/web exec tsc --noEmit"
     },
     "devDependencies": {
         "@types/node": "^22.15.0",
@@ -29,5 +25,7 @@
     "prettier": {
         "tabWidth": 4,
         "quoteProps": "consistent"
-    }
+    },
+    "description": "NuPhy Legacy — unofficial open-source configurator for legacy NuPhy keyboards",
+    "packageManager": "pnpm@12.29.0"
 }

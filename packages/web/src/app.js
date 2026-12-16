@@ -21,8 +21,7 @@ import "@fontsource/nunito/500.css";
 import "@fontsource/nunito/800.css";
 import "./app.css";
 
-import { LIGHTING_EFFECTS, parseHexColor } from "@nupsi/core";
-import { inject as injectAnalytics } from "@vercel/analytics";
+import { LIGHTING_EFFECTS } from "@nuphy-legacy/core";
 import YAML from "yaml";
 import * as bridge from "./bridge.js";
 import keyboards from "./keyboards.js";
@@ -34,9 +33,6 @@ import {
     usableGroups,
 } from "./presets.js";
 import { g, n } from "./tinydom.js";
-
-// Vercel Web Analytics — no-op unless served from a Vercel deployment.
-injectAnalytics();
 
 // --- state --------------------------------------------------------------
 
@@ -83,9 +79,8 @@ window.currentKey = null;
 window.lastKey = null;
 window.clickCount = 0;
 window.unsafe = false;
-window.busy = false;
 window.config = new Config();
-// Snapshot of the keyboard's on-device state, to compute what a WRITE changes.
+// Named entries from the initial read, used to compare local edits.
 window.deviceState = { keys: {}, mackeys: {} };
 
 function modifierLabel(modifierID) {
@@ -477,7 +472,7 @@ function normalizeRemapEntry(entry) {
     return JSON.stringify(normalized);
 }
 
-/** What a WRITE would change, relative to the keyboard's current state. */
+/** Compare the draft with the initial named entries. */
 function computeDiff() {
     let diffs = [];
     let marshalled = window.config.marshall();
@@ -516,12 +511,10 @@ async function refreshKeyboard(connect = false) {
     window.currentKey = null;
     window.deviceState = { keys: {}, mackeys: {} };
     // Reset edits too: otherwise a failed read below would leave the previous
-    // session's config in place, showing phantom changes and risking a Write
-    // of stale data to the new keyboard.
+    // session's config in place, showing phantom changes.
     window.config.unmarshall({});
     if (window.keyboardInfo !== null) {
-        // Seed the UI with the keyboard's actual state, so what you see is
-        // what is on the device, and WRITE diffs are meaningful.
+        // The exported remaps are a partial view of the device.
         try {
             let current = await bridge.readCurrentRemaps();
             if (current !== null) {
@@ -539,86 +532,11 @@ async function refreshKeyboard(connect = false) {
     render();
 }
 
-function showWriteConfirmation() {
-    let diffs = computeDiff();
-    if (diffs.length === 0 || window.keyboardInfo === null || window.busy) {
-        return;
-    }
-    let overlay = modal((card, close) => {
-        card.appendChild(
-            n("h3", (h) => {
-                h.innerHTML = "Write these changes to the keyboard?";
-            }),
-        );
-        card.appendChild(
-            n("ul", (ul) => {
-                ul.className = "modal-list";
-                for (let d of diffs) {
-                    ul.appendChild(
-                        n("li", (li) => {
-                            if (!d.to) {
-                                li.className = "diff-reset";
-                            }
-                            // Build with DOM nodes / textContent: d.id and the
-                            // entry labels can derive from a loaded profile.
-                            li.appendChild(
-                                n("span", (s) => {
-                                    s.className = "diff-mode";
-                                    s.textContent = d.mode;
-                                }),
-                            );
-                            li.appendChild(document.createTextNode(" "));
-                            li.appendChild(
-                                n("b", (b) => (b.textContent = d.id)),
-                            );
-                            li.appendChild(
-                                document.createTextNode(
-                                    ` : ${formatRemapEntry(d.from)} → ${formatRemapEntry(d.to)}`,
-                                ),
-                            );
-                        }),
-                    );
-                }
-            }),
-        );
-        card.appendChild(
-            n("p", (row) => {
-                row.className = "modal-buttons";
-                row.appendChild(button("Cancel", close));
-                row.appendChild(
-                    button(
-                        `Write ${diffs.length} change${diffs.length > 1 ? "s" : ""}`,
-                        async () => {
-                            close();
-                            await writeYAML();
-                        },
-                        "button primary",
-                    ),
-                );
-            }),
-        );
-    });
-    return overlay;
-}
-
-async function writeYAML() {
-    if (window.keyboardInfo === null) {
-        return;
-    }
-    let marshalled = window.config.marshall();
-    window.busy = true;
-    render();
-    try {
-        await bridge.writeConfig(marshalled);
-        window.deviceState = structuredClone(marshalled);
-        toast("Wrote configuration successfully!", "success");
-    } catch (err) {
-        showErrorPanel("Failed to write configuration", err.message);
-        await refreshKeyboard();
-    } finally {
-        window.busy = false;
-        render();
-    }
+function disabledWriteButton(label) {
+    const control = button(label, null, "button primary");
+    control.disabled = true;
+    control.title = bridge.WRITES_DISABLED;
+    return control;
 }
 
 function revertChanges() {
@@ -627,7 +545,7 @@ function revertChanges() {
     }
     window.config.unmarshall(structuredClone(window.deviceState));
     window.currentKey = null;
-    toast("Reverted to the keyboard's current state.", "info", 2500);
+    toast("Local edits discarded.", "info", 2500);
     render();
 }
 
@@ -636,10 +554,11 @@ async function openConfigFile(file) {
     try {
         bridge.validateConfig(value);
         window.config.unmarshall(YAML.parse(value));
-        // unmarshall doesn't render; without this the badges and the Write
-        // button's enabled state stay stale after loading a profile.
         render();
-        toast("Profile loaded. Review the changes, then Write.", "success");
+        toast(
+            "Profile loaded locally. Keyboard writes are disabled.",
+            "success",
+        );
     } catch (err) {
         showErrorPanel("Invalid YAML file", err.message);
     }
@@ -679,10 +598,10 @@ function downloadYaml(filename, object) {
 }
 
 function saveConfigFile() {
-    downloadYaml("nupsi.yml", window.config.marshall());
+    downloadYaml("nuphy-legacy.yml", window.config.marshall());
 }
 
-async function backupConfigFile() {
+async function exportRemaps() {
     if (window.keyboardInfo === null) {
         toast("Connect a keyboard first.", "warning");
         return;
@@ -696,10 +615,14 @@ async function backupConfigFile() {
         }
         let kind = window.keyboardInfo.kind.toLowerCase();
         let date = new Date().toISOString().slice(0, 10);
-        downloadYaml(`${kind}-backup-${date}.yml`, current);
-        toast("Backup saved. Keep it somewhere safe!", "success");
+        downloadYaml(`${kind}-remaps-${date}.yml`, current);
+        toast(
+            "Exported named remaps only. This file may omit settings and cannot restore lighting.",
+            "warning",
+            8000,
+        );
     } catch (err) {
-        showErrorPanel("Backup failed", err.message);
+        showErrorPanel("Export failed", err.message);
     }
 }
 
@@ -752,7 +675,7 @@ function renderOnboarding() {
             card.appendChild(
                 n("h2", (h) => {
                     h.innerHTML = supported
-                        ? "Connect your NuPhy keyboard"
+                        ? "Connect your Air75 V1"
                         : "Unsupported browser";
                 }),
             );
@@ -760,7 +683,7 @@ function renderOnboarding() {
                 n("p", (p) => {
                     p.className = "onboarding-text";
                     p.innerHTML = supported
-                        ? "Plug your Air75, Air60 or Halo75 (V1) in over USB, then click below and pick it from the list."
+                        ? "Connect over USB to read keymaps and edit local profiles. Keyboard and lighting writes are disabled."
                         : "This app talks to your keyboard through WebHID, which only Chromium-based browsers support. Please open it in Chrome, Edge or Brave.";
                 }),
             );
@@ -776,7 +699,7 @@ function renderOnboarding() {
                     n("p", (p) => {
                         p.className = "onboarding-note";
                         p.innerHTML =
-                            "On Linux you may need a udev rule first — the app will tell you the exact command if so.";
+                            "YAML exports may omit settings. They are not full backups.";
                     }),
                 );
             }
@@ -785,7 +708,7 @@ function renderOnboarding() {
                     p.className = "onboarding-credit";
                     p.appendChild(
                         document.createTextNode(
-                            "Nupsi is an open-source port of ",
+                            "Unofficial project. NuPhy Legacy is based on Nupsi by Antoine Pelletier, derived from ",
                         ),
                     );
                     p.appendChild(
@@ -793,7 +716,7 @@ function renderOnboarding() {
                             a.href = "https://github.com/donn/nudelta";
                             a.target = "_blank";
                             a.rel = "noopener noreferrer";
-                            a.textContent = "nudelta";
+                            a.textContent = "Nudelta";
                         }),
                     );
                     p.appendChild(
@@ -842,7 +765,7 @@ function renderToolbar() {
             group.appendChild(button("Lighting", openLightingPanel));
             group.appendChild(button("Open", pickConfigFile));
             group.appendChild(button("Save", saveConfigFile));
-            group.appendChild(button("Backup", backupConfigFile));
+            group.appendChild(button("Export remaps", exportRemaps));
         }),
     );
 }
@@ -937,7 +860,7 @@ function openPresetsPanel() {
             n("p", (p) => {
                 p.className = "lighting-note";
                 p.textContent =
-                    "Ready-made remaps, applied to the Windows and Mac keymaps at once. Nothing reaches the keyboard until you press Write.";
+                    "Presets edit your local Windows and Mac keymaps. Save a YAML file to keep your changes.";
             }),
         );
         card.appendChild(
@@ -971,7 +894,6 @@ function openLightingPanel() {
         toast("Connect a keyboard first.", "warning");
         return;
     }
-    let colorInput;
     let selectedEffectId = LIGHTING_EFFECTS[0].id;
     let overlay = modal((card, close) => {
         card.appendChild(n("h3", (h) => (h.textContent = "Backlight")));
@@ -979,7 +901,7 @@ function openLightingPanel() {
             n("p", (p) => {
                 p.className = "lighting-note";
                 p.textContent =
-                    "Experimental — reverse-engineered. Sets a solid colour and effect.";
+                    "Experimental settings. Lighting writes are disabled.";
             }),
         );
         let colorRow;
@@ -1033,7 +955,6 @@ function openLightingPanel() {
                 row.appendChild(n("label", (l) => (l.textContent = "Colour")));
                 row.appendChild(
                     n("input", (e) => {
-                        colorInput = e;
                         e.setAttribute("type", "color");
                         e.className = "lighting-color";
                         e.value = "#ff0000";
@@ -1047,28 +968,7 @@ function openLightingPanel() {
             n("p", (buttons) => {
                 buttons.className = "modal-buttons";
                 buttons.appendChild(button("Close", close));
-                buttons.appendChild(
-                    button(
-                        "Apply",
-                        async () => {
-                            try {
-                                let { r, g, b } = parseHexColor(
-                                    colorInput.value,
-                                );
-                                await bridge.setLighting({
-                                    r,
-                                    g,
-                                    b,
-                                    effect: selectedEffectId,
-                                });
-                                toast("Lighting applied.", "success");
-                            } catch (err) {
-                                showErrorPanel("Lighting failed", err.message);
-                            }
-                        },
-                        "button primary",
-                    ),
-                );
+                buttons.appendChild(disabledWriteButton("Apply"));
             }),
         );
     });
@@ -1261,7 +1161,7 @@ function renderEditor() {
             n("div", (e) => {
                 e.className = "editor-hint card";
                 e.innerHTML =
-                    "Click a key above to remap it. Your changes stay on screen until you press <b>Write</b>.";
+                    "Click a key to edit the local profile. Use <b>Save</b> to download your changes.";
             }),
         );
         return;
@@ -1300,27 +1200,17 @@ function renderActionBar() {
             status.className = count > 0 ? "sync-status dirty" : "sync-status";
             status.innerHTML =
                 count === 0
-                    ? "✓ In sync with keyboard"
-                    : `● ${count} unwritten change${count > 1 ? "s" : ""}`;
+                    ? "Read-only · YAML exports may be incomplete"
+                    : `Read-only · ${count} local change${count > 1 ? "s" : ""}`;
         }),
     );
     bar.appendChild(
         n("div", (group) => {
             group.className = "action-buttons";
             let revert = button("Revert", revertChanges);
-            revert.disabled = count === 0 || window.busy;
+            revert.disabled = count === 0;
             group.appendChild(revert);
-            let write = button(
-                window.busy
-                    ? "Writing…"
-                    : count > 0
-                      ? `Write ${count} change${count > 1 ? "s" : ""}`
-                      : "Write",
-                showWriteConfirmation,
-                "button primary",
-            );
-            write.disabled = count === 0 || window.busy;
-            group.appendChild(write);
+            group.appendChild(disabledWriteButton("Write"));
         }),
     );
 }
@@ -1491,7 +1381,7 @@ function buildTestArea() {
                     n("span", (hint) => {
                         hint.className = "test-hint";
                         hint.innerHTML =
-                            "Type here after writing a remap to check it physically.";
+                            "Type here to see current keyboard input. Local edits do not affect it.";
                     }),
                 );
             }),
@@ -1544,13 +1434,13 @@ function main() {
                     brand.appendChild(
                         n("span", (mark) => {
                             mark.className = "brand-mark";
-                            mark.textContent = "νψ";
+                            mark.textContent = "NL";
                         }),
                     );
                     brand.appendChild(
                         n("span", (title) => {
                             title.className = "brand-title";
-                            title.innerHTML = "Nupsi";
+                            title.textContent = "NuPhy Legacy · Unofficial";
                         }),
                     );
                 }),
@@ -1564,8 +1454,9 @@ function main() {
                             link.href = "https://github.com/apelleti/nupsi";
                             link.target = "_blank";
                             link.rel = "noopener noreferrer";
-                            link.title = "View the source on GitHub";
-                            link.textContent = "GitHub";
+                            link.title =
+                                "View the upstream Nupsi project on GitHub";
+                            link.textContent = "Upstream Nupsi";
                         }),
                     );
                     right.appendChild(

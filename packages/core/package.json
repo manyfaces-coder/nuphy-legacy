@@ -1,7 +1,7 @@
 {
-    "name": "@nupsi/core",
+    "name": "@nuphy-legacy/core",
     "version": "0.10.0",
-    "description": "Protocol and keymap logic for NuPhy Air75/Air60/Halo75 V1 keyboards",
+    "description": "NuPhy Legacy protocol and keymap library derived from Nupsi",
     "license": "GPL-3.0-or-later",
     "type": "module",
     "main": "./dist/index.js",
@@ -17,5 +17,6 @@
     },
     "dependencies": {
         "yaml": "^2.8.0"
-    }
+    },
+    "private": true
 }

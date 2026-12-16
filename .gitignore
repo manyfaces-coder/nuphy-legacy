@@ -1,7 +1,7 @@
 node_modules/
 **/node_modules/
 
-# Build output — root and every package (@nupsi/core, @nupsi/web).
+# Build output — root and every package (@nuphy-legacy/core, @nuphy-legacy/web).
 dist/
 **/dist/
 /dist/

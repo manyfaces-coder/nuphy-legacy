@@ -15,7 +15,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { keycodesByKeyName as keycodes } from "@nupsi/core";
+import { keycodesByKeyName as keycodes } from "@nuphy-legacy/core";
 
 class Key {
     constructor({
