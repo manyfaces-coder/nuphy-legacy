@@ -14,11 +14,19 @@ NuPhy Legacy is a static Vite app in a pnpm workspace. It inherits [Nupsi at 609
 
 ## Read-only boundary
 
-The editor disables Write and lighting Apply with no send handlers. Both bridge write methods reject before opening a device. There is no runtime override. The adapter rejects all data writes and all request packets except the exact Air75 Win and Mac keymap requests. Tests exercise both layers using a fake device.
+The editor disables Write and lighting Apply with no send handlers. Both bridge write methods reject before opening a device. There is no runtime override. The adapter rejects all data writes. It checks the runtime byte-array type, copies the bytes and compares the copy with frozen Air75 Windows and Mac request constants independent of the exported core headers. Only that copy supplies the ID and five payload bytes to WebHID. Tests exercise the editor, bridge, direct wrappers and raw adapter channels with fakes.
 
-The current target uses product string `Air75`, VID/PID `05ac:024f` and vendor usage `ff00:0001`. These are filters, not proof of revision. A WebHID grant may be reused on startup and hotplug. No guide should import this startup path.
+The current target uses product string `Air75`, VID/PID `05ac:024f` and vendor usage `ff00:0001`. These are filters, not proof of revision. The UI requires an explicit connection. Offline checks work without WebHID. No guide should import this startup path.
 
-A read sends `05 84 D8 00 00 00` for Windows or `05 84 D4 00 00 00` for Mac, then requests feature report 6. The core includes the report ID at offset zero. The adapter passes it separately on send. The decoder skips eight bytes and reads little-endian 32-bit words. Captured defaults contain 256 words per mode. Current parsing does not prove a complete response. RGB handshakes also use ID 5, so allowing that ID alone would be unsafe.
+A read sends `05 84 D8 00 00 00` for Windows or `05 84 D4 00 00 00` for Mac, then requests feature report 6. The core includes the report ID at offset zero. The adapter passes it separately on send. The decoder requires ID 6 and exactly 1,032 bytes including an eight-byte prefix, then checks the little-endian round trip of all 256 words. Bytes 1–7 are opaque. RGB handshakes also use ID 5, so allowing that ID alone would be unsafe.
+
+## Keymap snapshots
+
+The adapter reserves each WebHID `HIDDevice` object before opening. A pair keeps one owner across both mode-specific open/close cycles and offline verification. Direct wrappers and direct channel opens use the same reservation. A closed channel cannot operate on or release a newer owner. A different device can proceed independently. This lock covers wrappers in one adapter instance. Other clients, tabs and separately exposed device objects are outside its scope.
+
+The bridge invalidates the active session on disconnect or reselection. While a chooser or previously granted device lookup is pending, the bridge records which device objects disconnected during that attempt. A stale result for the same object requires a new selection. Other candidates and later attempts remain independent. In-flight browser calls can finish. The adapter checks cancellation at each stage, allows owned cleanup and discards cancelled results. The UI ignores callbacks from earlier sessions. Ambiguous selection or a failed transfer aborts capture. Both **Export remaps** and **Export snapshot** request new reads. **Save** exports the draft.
+
+The [snapshot codec](../packages/core/src/snapshot.ts) freezes both raw arrays, checks the versioned JSON and digest, and reconstructs isolated payloads offline. It never invokes a device, fills defaults or applies aliases. See [Task 04](reports/task-04.md) for framing assumptions and file rules and [Task 04F](reports/task-04f.md) and [Task 04F2](reports/task-04f2.md) for regression evidence. The digest cannot establish response freshness, mode identity or physical device state.
 
 ## Next boundaries
 

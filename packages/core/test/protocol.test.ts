@@ -9,6 +9,7 @@ import {
     buildSetKeymapReport,
     finalizeKeymap,
     parseKeymapReport,
+    parseKeymapWords,
     serializeKeymapWords,
 } from "../src/index";
 
@@ -70,10 +71,10 @@ describe("response parsing", () => {
     it("skips the 8-byte response header", () => {
         const words = [0x29000000, 0xe1000006];
         const payload = serializeKeymapWords(words);
-        const report = new Uint8Array(8 + payload.length);
+        const report = new Uint8Array(1032);
         report[0] = DATA_REPORT_ID;
         report.set(payload, 8);
-        expect(parseKeymapReport(report)).toEqual(words);
+        expect(parseKeymapReport(report).slice(0, 2)).toEqual(words);
     });
 
     it("rejects a response shorter than its header", () => {
@@ -82,8 +83,9 @@ describe("response parsing", () => {
         );
     });
 
-    it("ignores trailing bytes that do not form a whole word", () => {
+    it("only the raw word helper ignores partial trailing words", () => {
         const report = new Uint8Array(8 + 6);
-        expect(parseKeymapReport(report)).toEqual([0]);
+        expect(parseKeymapWords(report.subarray(8))).toEqual([0]);
+        expect(() => parseKeymapReport(report)).toThrow(ProtocolError);
     });
 });

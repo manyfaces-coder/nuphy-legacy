@@ -499,35 +499,29 @@ function computeDiff() {
 
 // --- device operations --------------------------------------------------
 
-async function refreshKeyboard(connect = false) {
+async function connectKeyboard(event) {
+    event.currentTarget.disabled = true;
+    const pending = bridge.connect();
+    const token = bridge.currentSession();
+    let info;
     try {
-        window.keyboardInfo = connect
-            ? await bridge.connect()
-            : await bridge.getKeyboardInfo();
+        info = await pending;
+        if (token !== bridge.currentSession()) return;
+        const current = info && (await bridge.readCurrentRemaps());
+        if (token !== bridge.currentSession()) return;
+        // Publish a new editor session only after both reads complete.
+        window.keyboardInfo = current ? info : null;
+        window.currentKey = null;
+        window.deviceState = current ?? { keys: {}, mackeys: {} };
+        window.config.unmarshall(structuredClone(window.deviceState));
     } catch (err) {
+        if (token !== bridge.currentSession()) return;
+        bridge.invalidateKeyboard();
         window.keyboardInfo = null;
-        showErrorPanel("Keyboard error", err.message);
-    }
-    window.currentKey = null;
-    window.deviceState = { keys: {}, mackeys: {} };
-    // Reset edits too: otherwise a failed read below would leave the previous
-    // session's config in place, showing phantom changes.
-    window.config.unmarshall({});
-    if (window.keyboardInfo !== null) {
-        // The exported remaps are a partial view of the device.
-        try {
-            let current = await bridge.readCurrentRemaps();
-            if (current !== null) {
-                window.deviceState = structuredClone(current);
-                window.config.unmarshall(structuredClone(current));
-            }
-        } catch (err) {
-            console.error("Could not read the current keymap:", err);
-            toast(
-                "Connected, but couldn't read the current keymap.",
-                "warning",
-            );
-        }
+        showErrorPanel(
+            info ? "Keymap read failed" : "Keyboard error",
+            err.message,
+        );
     }
     render();
 }
@@ -549,18 +543,20 @@ function revertChanges() {
     render();
 }
 
-async function openConfigFile(file) {
-    let value = await file.text();
+async function openConfigFile(file, token) {
     try {
+        const value = await file.text();
+        if (token !== bridge.currentSession()) return;
         bridge.validateConfig(value);
-        window.config.unmarshall(YAML.parse(value));
+        window.config.unmarshall(YAML.parse(value) ?? {});
         render();
         toast(
             "Profile loaded locally. Keyboard writes are disabled.",
             "success",
         );
     } catch (err) {
-        showErrorPanel("Invalid YAML file", err.message);
+        if (token === bridge.currentSession())
+            showErrorPanel("Invalid YAML file", err.message);
     }
 }
 
@@ -572,12 +568,13 @@ function pickConfigFile() {
         );
         return;
     }
+    const token = bridge.currentSession();
     let input = n("input", (e) => {
         e.setAttribute("type", "file");
         e.setAttribute("accept", ".yml,.yaml");
         e.onchange = () => {
             if (input.files.length !== 0) {
-                openConfigFile(input.files[0]);
+                return openConfigFile(input.files[0], token);
             }
         };
     });
@@ -585,8 +582,48 @@ function pickConfigFile() {
 }
 
 function downloadYaml(filename, object) {
-    let string = YAML.stringify(object);
-    let blob = new Blob([string], { type: "application/yaml" });
+    downloadText(filename, YAML.stringify(object), "application/yaml");
+}
+
+async function exportSnapshot() {
+    const token = bridge.currentSession();
+    try {
+        const text = await bridge.exportSnapshot();
+        if (token !== bridge.currentSession()) return;
+        downloadText("air75-v1.keymap.json", text, "application/json");
+        toast(
+            "File integrity checked offline. Mode and freshness unverified. Snapshot download requested. RGB excluded.",
+            "success",
+        );
+    } catch (err) {
+        if (token === bridge.currentSession())
+            showErrorPanel("Snapshot export failed", err.message);
+    }
+}
+
+function pickSnapshot() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+            await bridge.checkSnapshot(await file.text());
+            toast(
+                "Air75 V1 file integrity and reconstruction checked offline. Device state unverified. Nothing applied.",
+                "success",
+                8000,
+            );
+        } catch (err) {
+            showErrorPanel("Snapshot check failed", err.message);
+        }
+    };
+    input.click();
+}
+
+function downloadText(filename, string, type) {
+    let blob = new Blob([string], { type });
     let anchor = n("a", (e) => {
         e.href = URL.createObjectURL(blob);
         e.download = filename;
@@ -606,9 +643,10 @@ async function exportRemaps() {
         toast("Connect a keyboard first.", "warning");
         return;
     }
+    const token = bridge.currentSession();
     try {
-        // Read fresh off the device rather than trusting UI state.
         let current = await bridge.readCurrentRemaps();
+        if (token !== bridge.currentSession()) return;
         if (current === null) {
             toast("The keyboard was unplugged.", "warning");
             return;
@@ -622,7 +660,8 @@ async function exportRemaps() {
             8000,
         );
     } catch (err) {
-        showErrorPanel("Export failed", err.message);
+        if (token === bridge.currentSession())
+            showErrorPanel("Export failed", err.message);
     }
 }
 
@@ -676,22 +715,23 @@ function renderOnboarding() {
                 n("h2", (h) => {
                     h.innerHTML = supported
                         ? "Connect your Air75 V1"
-                        : "Unsupported browser";
+                        : "Offline snapshot check";
                 }),
             );
             card.appendChild(
                 n("p", (p) => {
                     p.className = "onboarding-text";
                     p.innerHTML = supported
-                        ? "Connect over USB to read keymaps and edit local profiles. Keyboard and lighting writes are disabled."
-                        : "This app talks to your keyboard through WebHID, which only Chromium-based browsers support. Please open it in Chrome, Edge or Brave.";
+                        ? "Check a keymap snapshot offline or connect over USB to read keymaps and edit local profiles. Writes are disabled."
+                        : "Check a snapshot without a keyboard. Connecting a keyboard requires a browser with WebHID.";
                 }),
             );
+            card.appendChild(button("Check snapshot", pickSnapshot));
             if (supported) {
                 card.appendChild(
                     button(
                         "Connect keyboard",
-                        () => refreshKeyboard(true),
+                        connectKeyboard,
                         "button primary large",
                     ),
                 );
@@ -766,6 +806,8 @@ function renderToolbar() {
             group.appendChild(button("Open", pickConfigFile));
             group.appendChild(button("Save", saveConfigFile));
             group.appendChild(button("Export remaps", exportRemaps));
+            group.appendChild(button("Export snapshot", exportSnapshot));
+            group.appendChild(button("Check snapshot", pickSnapshot));
         }),
     );
 }
@@ -1488,13 +1530,15 @@ function main() {
 
     app.appendChild(n("footer", (e) => (e.className = "action-bar")));
 
+    // Offline snapshot checks must never trigger even previously granted reads.
     if (bridge.isSupported()) {
-        navigator.hid.addEventListener("connect", () => refreshKeyboard());
-        navigator.hid.addEventListener("disconnect", () => refreshKeyboard());
-        refreshKeyboard();
-    } else {
-        render();
+        navigator.hid.addEventListener("disconnect", (event) => {
+            if (!bridge.disconnect(event.device)) return;
+            window.keyboardInfo = null;
+            render();
+        });
     }
+    render();
 }
 
 main();

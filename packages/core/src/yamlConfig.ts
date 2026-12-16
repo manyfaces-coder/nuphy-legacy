@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import YAML from "yaml";
+import { SNAPSHOT_FORMAT } from "./snapshot.js";
 import { KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
 import { ConfigError } from "./errors.js";
 
@@ -80,13 +81,62 @@ function normalizeEntry(
     return remap;
 }
 
+// YAML aliases can share subtrees or form cycles. Visit each container once
+// and count entries (including repeated references) across the whole document.
+const MAX_PROFILE_ENTRIES = 16_384;
+
+function rejectEmbeddedSnapshots(root: Record<string, unknown>): void {
+    const pending: object[] = [root];
+    const seen = new WeakSet<object>();
+    let remaining = MAX_PROFILE_ENTRIES;
+    while (pending.length) {
+        const node = pending.pop()!;
+        if (seen.has(node)) continue;
+        seen.add(node);
+        if (node instanceof Map || node instanceof Set) {
+            throw new ConfigError(
+                "Unsupported tagged YAML collection in profile.",
+            );
+        }
+        // Model and version also appear on legacy profiles. The snapshot
+        // discriminator or raw fields survive many incomplete exports.
+        if (
+            isPlainObject(node) &&
+            (node.format === SNAPSHOT_FORMAT ||
+                ["win", "mac", "sha256"].some((key) =>
+                    Object.hasOwn(node, key),
+                ))
+        ) {
+            throw new ConfigError("Use Check snapshot for keymap snapshots.");
+        }
+        for (const key in node) {
+            if (!Object.hasOwn(node, key)) continue;
+            if (--remaining < 0) {
+                throw new ConfigError("YAML profile exceeds the entry limit.");
+            }
+            const child = (node as Record<string, unknown>)[key];
+            if (child !== null && typeof child === "object")
+                pending.push(child);
+        }
+    }
+}
+
 function getModeSection(
     config: unknown,
     mode: KeyboardMode,
 ): Record<string, unknown> | null {
     const topLevelKey = TOP_LEVEL[mode];
+    if (config === null) return null; // Empty YAML document.
     if (!isPlainObject(config)) {
-        return null;
+        throw new ConfigError("Expected a YAML profile map.");
+    }
+    rejectEmbeddedSnapshots(config);
+    if (
+        Object.keys(config).length &&
+        !Object.hasOwn(config, "keys") &&
+        !Object.hasOwn(config, "mackeys")
+    ) {
+        throw new ConfigError("Expected keys or mackeys in the YAML profile.");
     }
     const section = config[topLevelKey];
     if (section === undefined || section === null) {

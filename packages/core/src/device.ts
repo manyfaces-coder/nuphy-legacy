@@ -93,7 +93,15 @@ export class NuPhyKeyboard {
 
     async getKeymap(mode: KeyboardMode = "win"): Promise<number[]> {
         return this.withChannels(async (channels) => {
-            const report = await this.primeRead(channels, mode);
+            // A backup must fail on the first read error. The legacy prime
+            // retry loop belongs only to the disabled write sequence.
+            await channels.sendRequestReport(
+                buildGetKeymapRequest(this.descriptor, mode),
+            );
+            const report = await channels.receiveDataReport(
+                DATA_REPORT_ID,
+                MAX_REPORT_SIZE,
+            );
             return parseKeymapReport(report);
         });
     }

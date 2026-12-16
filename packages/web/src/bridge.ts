@@ -23,11 +23,16 @@ import {
     USAGE,
     USAGE_PAGE,
     VENDOR_ID,
+    createSnapshot,
+    serializeSnapshot,
+    verifySnapshot,
     remapsFromKeymap,
     validateYamlKeymap,
 } from "@nuphy-legacy/core";
 import {
     WRITES_DISABLED,
+    cancelDeviceOperations,
+    readKeymapPair,
     isVendorCollection,
     keyboardFromHidDevice,
 } from "./webHidTransport.js";
@@ -40,19 +45,54 @@ export interface KeyboardInfo {
 }
 
 let keyboard: NuPhyKeyboard | null = null;
+let selected: HIDDevice | null = null;
+let session = 0;
+// A chooser can return a device after its disconnect event. Match by object
+// and selection attempt so other keyboards and fresh choices remain valid.
+const disconnectedIn = new WeakMap<HIDDevice, number>();
+
+export function currentSession(): number {
+    return session;
+}
+
+export function invalidateKeyboard(): void {
+    if (selected) cancelDeviceOperations(selected);
+    selected = null;
+    session++;
+    keyboard = null;
+}
+
+export function disconnect(device: HIDDevice): boolean {
+    disconnectedIn.set(device, session);
+    if (device !== selected) {
+        cancelDeviceOperations(device);
+        return false;
+    }
+    invalidateKeyboard();
+    return true;
+}
 
 /** WebHID is Chromium-only as of 2026. */
 export function isSupported(): boolean {
     return "hid" in navigator;
 }
 
-function adopt(devices: HIDDevice[]): KeyboardInfo | null {
-    keyboard = null;
-    const device = devices.find(isVendorCollection) ?? null;
+function adopt(devices: HIDDevice[], token: number): KeyboardInfo | null {
+    if (token !== session) throw new Error("Keyboard selection changed.");
+    const candidates = devices.filter(isVendorCollection);
+    if (candidates.length > 1)
+        throw new Error("Ambiguous keyboard selection. Connect one Air75 V1.");
+    const device = candidates[0] ?? null;
     if (device === null) {
         return null;
     }
+    if (disconnectedIn.get(device) === token) {
+        throw new Error(
+            "Keyboard disconnected during selection. Choose it again.",
+        );
+    }
     keyboard = keyboardFromHidDevice(device);
+    selected = device;
     return {
         info: `NuPhy ${keyboard.name}`,
         kind: keyboard.name,
@@ -61,6 +101,8 @@ function adopt(devices: HIDDevice[]): KeyboardInfo | null {
 
 /** Prompts the user to pick their keyboard. Must be called on a user gesture. */
 export async function connect(): Promise<KeyboardInfo | null> {
+    invalidateKeyboard();
+    const token = session;
     const devices = await navigator.hid.requestDevice({
         filters: [
             {
@@ -71,16 +113,19 @@ export async function connect(): Promise<KeyboardInfo | null> {
             },
         ],
     });
-    return adopt(devices);
+    return adopt(devices, token);
 }
 
 /** Re-adopts a keyboard the user has already granted access to, if any. */
 export async function getKeyboardInfo(): Promise<KeyboardInfo | null> {
+    invalidateKeyboard();
+    const token = session;
     const devices = await navigator.hid.getDevices();
     return adopt(
         devices.filter(
             (d) => d.vendorId === VENDOR_ID && d.productId === PRODUCT_ID,
         ),
+        token,
     );
 }
 
@@ -112,19 +157,37 @@ export interface CurrentRemaps {
     mackeys: Record<string, RemapEntry>;
 }
 
-/** Reads the keymaps off the keyboard and decodes them into profile
- *  entries, so the UI can start from the keyboard's actual state. */
+async function readBoth<T>(
+    finish: (kb: NuPhyKeyboard, win: number[], mac: number[]) => Promise<T>,
+): Promise<T> {
+    const kb = requireKeyboard();
+    if (!selected) throw new Error("The keyboard was unplugged.");
+    const token = session;
+    const result = await readKeymapPair(selected, (win, mac) =>
+        finish(kb, win, mac),
+    );
+    if (session !== token)
+        throw new Error("Keyboard disconnected or changed during read.");
+    return result;
+}
+
 export async function readCurrentRemaps(): Promise<CurrentRemaps | null> {
-    if (keyboard === null) {
-        return null;
-    }
-    const kb = keyboard;
-    return {
-        keys: remapsFromKeymap(kb.descriptor, await kb.getKeymap("win"), "win"),
-        mackeys: remapsFromKeymap(
-            kb.descriptor,
-            await kb.getKeymap("mac"),
-            "mac",
-        ),
-    };
+    if (keyboard === null) return null;
+    return readBoth(async (kb, win, mac) => ({
+        keys: remapsFromKeymap(kb.descriptor, win, "win"),
+        mackeys: remapsFromKeymap(kb.descriptor, mac, "mac"),
+    }));
+}
+
+export async function exportSnapshot(): Promise<string> {
+    return readBoth(async (_kb, win, mac) => {
+        const snapshot = await createSnapshot(win, mac);
+        const text = await serializeSnapshot(snapshot);
+        await verifySnapshot(text, snapshot);
+        return text;
+    });
+}
+
+export async function checkSnapshot(text: string): Promise<void> {
+    await verifySnapshot(text);
 }

@@ -26,6 +26,8 @@ export const DATA_REPORT_ID = 0x06;
 
 /** Byte length of the header that prefixes a keymap "get" response. */
 const GET_RESPONSE_HEADER_SIZE = 8;
+export const KEYMAP_WORDS = 256;
+const KEYMAP_REPORT_BYTES = GET_RESPONSE_HEADER_SIZE + KEYMAP_WORDS * 4;
 
 /** Serializes keymap words to bytes, explicitly little-endian. */
 export function serializeKeymapWords(words: readonly number[]): Uint8Array {
@@ -57,12 +59,29 @@ export function buildGetKeymapRequest(
 
 /** Extracts keymap words from a keymap "get" response (including report ID). */
 export function parseKeymapReport(report: Uint8Array): number[] {
-    if (report.length < GET_RESPONSE_HEADER_SIZE) {
+    // Annotated dumps contain exactly the payload. No confirmed GET
+    // semantics for header bytes 1..7, including any possible mode echo.
+    if (
+        !(report instanceof Uint8Array) ||
+        report.byteLength !== KEYMAP_REPORT_BYTES
+    ) {
         throw new ProtocolError(
-            `Keymap response too short: got ${report.length} bytes, expected at least ${GET_RESPONSE_HEADER_SIZE}.`,
+            "Expected a 1032-byte keymap feature report including its ID.",
         );
     }
-    return parseKeymapWords(report.subarray(GET_RESPONSE_HEADER_SIZE));
+    if (report[0] !== DATA_REPORT_ID) {
+        throw new ProtocolError("Unexpected keymap report ID.");
+    }
+    const payload = report.subarray(GET_RESPONSE_HEADER_SIZE);
+    const words = parseKeymapWords(payload);
+    const encoded = serializeKeymapWords(words);
+    if (
+        encoded.length !== payload.length ||
+        !payload.every((byte, i) => encoded[i] === byte)
+    ) {
+        throw new ProtocolError("Keymap bytes did not round trip.");
+    }
+    return words;
 }
 
 /** Applies board-specific index aliases; returns a copy. */

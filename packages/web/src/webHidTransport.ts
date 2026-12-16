@@ -17,6 +17,7 @@
 */
 import {
     AIR75,
+    DATA_REPORT_ID,
     HidChannels,
     NuPhyKeyboard,
     PermissionsError,
@@ -31,15 +32,42 @@ import {
 export const WRITES_DISABLED =
     "Keyboard writes are disabled until complete backups and readback verification are available.";
 
-// A keymap read begins with a feature SET. Allow only the two exact
-// requests. RGB handshakes also use ID 5, so the ID alone is insufficient.
-function isKeymapRequest(report: Uint8Array): boolean {
-    const { win, mac } = AIR75.getKeymapHeader;
-    return [win, mac].some(
-        (header) =>
-            report.length === header.length &&
-            header.every((byte, i) => byte === report[i]),
-    );
+// Reviewed Air75 requests (Task 02, section 2). Pin both the allowed bytes
+// and their mode assignment independently of the mutable core descriptors.
+const requests = Object.freeze({
+    win: Object.freeze([5, 0x84, 0xd8, 0, 0, 0]),
+    mac: Object.freeze([5, 0x84, 0xd4, 0, 0, 0]),
+});
+const descriptor = Object.freeze({
+    ...AIR75,
+    productString: "Air75",
+    getKeymapHeader: requests,
+});
+
+function checkedRequest(report: Uint8Array) {
+    // Use the built-in typed array brand, not caller-supplied length, slice,
+    // iterator or Symbol.toStringTag properties.
+    if (
+        !ArrayBuffer.isView(report) ||
+        Reflect.get(
+            Object.getPrototypeOf(Uint8Array.prototype),
+            Symbol.toStringTag,
+            report,
+        ) !== "Uint8Array"
+    ) {
+        throw new Error(WRITES_DISABLED);
+    }
+    const bytes = new Uint8Array(report);
+    if (
+        ![requests.win, requests.mac].some(
+            (header) =>
+                bytes.byteLength === header.length &&
+                header.every((byte, i) => bytes[i] === byte),
+        )
+    ) {
+        throw new Error(WRITES_DISABLED);
+    }
+    return bytes;
 }
 
 /** True if this HIDDevice entry is the NuPhy vendor-specific collection. */
@@ -49,63 +77,149 @@ export function isVendorCollection(device: HIDDevice): boolean {
     );
 }
 
-async function openChannels(device: HIDDevice): Promise<HidChannels> {
-    if (!device.opened) {
-        try {
-            await device.open();
-        } catch {
-            throw new PermissionsError(hidAccessFailureMessage("web"));
-        }
-    }
-
-    // Unlike hidapi, WebHID passes the report ID separately from the data,
-    // and Chrome routes reports to the right collection by report ID; the
-    // request and data channels are therefore the same device here.
-    return {
-        async sendRequestReport(report) {
-            if (!isKeymapRequest(report)) {
-                throw new Error(WRITES_DISABLED);
-            }
-            await device.sendFeatureReport(report[0]!, report.slice(1));
-        },
-        async sendDataReport() {
-            throw new Error(WRITES_DISABLED);
-        },
-        async receiveDataReport(reportId) {
-            // Chrome's returned DataView includes the report ID as byte 0,
-            // matching the hidapi convention the core expects.
-            const view = await device.receiveFeatureReport(reportId);
-            return new Uint8Array(
-                view.buffer,
-                view.byteOffset,
-                view.byteLength,
-            );
-        },
-        async close() {
-            await device.close();
-        },
-    };
-}
-
-/**
- * Wraps a WebHID device in a NuPhyKeyboard. Throws UnsupportedKeyboardError
- * for NuPhy-like devices that are not supported models.
- */
-export function keyboardFromHidDevice(device: HIDDevice): NuPhyKeyboard {
+function checkDevice(device: HIDDevice) {
     if (
         device.vendorId !== VENDOR_ID ||
         device.productId !== PRODUCT_ID ||
-        device.productName !== AIR75.productString ||
+        device.productName !== descriptor.productString ||
         !isVendorCollection(device)
     ) {
         throw new UnsupportedKeyboardError(
             "This read-only preview targets the wired Air75 V1 only.",
         );
     }
-    return new NuPhyKeyboard(AIR75, {
+}
+
+// Acquire synchronously before the first await. Cancellation stops further
+// I/O but never transfers ownership while an open, report or close is pending.
+type Owner = { cancelled: boolean };
+const owners = new WeakMap<HIDDevice, Owner>();
+
+function acquire(device: HIDDevice): Owner {
+    checkDevice(device);
+    if (owners.has(device))
+        throw new Error("A keymap read is already in progress.");
+    const owner = { cancelled: false };
+    owners.set(device, owner);
+    return owner;
+}
+
+function checkOwner(device: HIDDevice, owner: Owner) {
+    if (owner.cancelled || owners.get(device) !== owner) {
+        throw new Error("Keyboard disconnected or changed during read.");
+    }
+}
+
+function release(device: HIDDevice, owner: Owner) {
+    if (owners.get(device) === owner) owners.delete(device);
+}
+
+export function cancelDeviceOperations(device: HIDDevice) {
+    const owner = owners.get(device);
+    if (owner) owner.cancelled = true;
+}
+
+async function openChannels(
+    device: HIDDevice,
+    transaction?: Owner,
+): Promise<HidChannels> {
+    const owner = transaction ?? acquire(device);
+    let closed = false;
+    let busy = false;
+
+    async function close() {
+        if (closed || owners.get(device) !== owner) return;
+        if (busy) throw new Error("A feature report is still pending.");
+        closed = true;
+        try {
+            await device.close();
+            // A direct getKeymap must also discard a result if disconnected
+            // while its final close was pending.
+            checkOwner(device, owner);
+        } finally {
+            if (!transaction) release(device, owner);
+        }
+    }
+
+    checkOwner(device, owner);
+    if (!device.opened) {
+        try {
+            await device.open();
+        } catch {
+            if (!transaction) release(device, owner);
+            throw new PermissionsError(hidAccessFailureMessage("web"));
+        }
+    }
+    if (owner.cancelled) await close(); // Cleans up, then rejects cancellation.
+
+    async function stage<T>(run: () => Promise<T>): Promise<T> {
+        checkOwner(device, owner);
+        if (closed || busy) throw new Error("Channel closed or busy.");
+        busy = true;
+        try {
+            const result = await run();
+            checkOwner(device, owner);
+            return result;
+        } finally {
+            busy = false;
+        }
+    }
+
+    return {
+        async sendRequestReport(report) {
+            const bytes = checkedRequest(report);
+            await stage(() =>
+                device.sendFeatureReport(bytes[0]!, bytes.subarray(1)),
+            );
+        },
+        async sendDataReport() {
+            throw new Error(WRITES_DISABLED);
+        },
+        async receiveDataReport(reportId) {
+            if (reportId !== DATA_REPORT_ID)
+                throw new Error("Unexpected feature report ID.");
+            const view = await stage(() =>
+                device.receiveFeatureReport(reportId),
+            );
+            return new Uint8Array(
+                view.buffer,
+                view.byteOffset,
+                view.byteLength,
+            );
+        },
+        close,
+    };
+}
+
+/** Direct callers own one channel from open through completed close. */
+export function keyboardFromHidDevice(device: HIDDevice): NuPhyKeyboard {
+    checkDevice(device);
+    return new NuPhyKeyboard(descriptor, {
         productString: device.productName,
-        // WebHID does not expose bcdDevice, so firmwareVersion is left
-        // undefined in the browser.
         open: () => openChannels(device),
     });
+}
+
+/** Keep the reservation private across both normal open/close cycles and
+ * offline verification. No caller receives the transaction's channel. */
+export async function readKeymapPair<T>(
+    device: HIDDevice,
+    finish: (win: number[], mac: number[]) => Promise<T>,
+): Promise<T> {
+    const owner = acquire(device);
+    try {
+        const kb = new NuPhyKeyboard(descriptor, {
+            productString: device.productName,
+            open: () => openChannels(device, owner),
+        });
+        const win = await kb.getKeymap("win");
+        checkOwner(device, owner);
+        const mac = await kb.getKeymap("mac");
+        checkOwner(device, owner);
+        const result = await finish(win, mac);
+        checkOwner(device, owner);
+        return result;
+    } finally {
+        release(device, owner);
+    }
 }

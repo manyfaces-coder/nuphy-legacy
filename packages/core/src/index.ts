@@ -25,3 +25,4 @@ export * from "./protocol.js";
 export * from "./remapDecode.js";
 export * from "./transport.js";
 export * from "./yamlConfig.js";
+export * from "./snapshot.js";

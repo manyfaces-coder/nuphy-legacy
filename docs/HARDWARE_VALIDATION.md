@@ -1,6 +1,6 @@
 # Hardware evidence and safety
 
-**NuPhy Legacy has no hardware-verified build yet.** Task 03 used synthetic devices and existing fixtures. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
+**NuPhy Legacy has no hardware-verified build yet.** Tasks 03, 04 and [04F](reports/task-04f.md) used simulated devices and existing fixtures. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
 
 ## Evidence register
 
@@ -23,6 +23,8 @@ The user tested a NuPhy Air75 V1 on macOS in Google Chrome over a direct wired U
 Air60, Halo75, wireless modes and other device generations are outside the initial target. No Windows, Linux, macOS or desktop release is certified by these records.
 
 ## Conditions for enabling writes
+
+Task 05 must first correct [YAML dictionary validation](KNOWN_ISSUES.md#high-priority) and test that inherited properties cannot be used as physical keys, keycodes or modifiers. Keep configuration writes disabled until this and the following conditions are met.
 
 1. Prove offline that a full snapshot preserves both modes, including unknown words. Check model, size and format. Never use remap YAML as a recovery image.
 2. Test malformed reads, multiple matches, stale sessions, disconnects, serialization, partial completion and silent drops with fakes. Keep writes disabled when identity or baseline is uncertain.

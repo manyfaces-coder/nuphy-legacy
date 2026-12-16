@@ -10,18 +10,20 @@ An unofficial, open-source configurator for legacy NuPhy keyboards. **NuPhy Lega
 
 | Status | Scope |
 |---|---|
-| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, YAML import and export. The inherited interface is in English. |
+| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, YAML import and export, raw keymap snapshots and offline verification. The inherited interface is in English. |
 | Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. No hardware validation of this build has taken place. |
 | Experimental, disabled | Host RGB worked once and then failed repeatedly. Protocol encoders remain available for offline tests. |
-| Planned | Lossless backup, verified restore and writes, individual key reset, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
+| Planned | Verified hardware restore and writes, individual key reset, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
 
 Air60 and Halo75 data are inherited references. The application accepts only the Air75 identity. Browser and USB identifiers alone cannot establish a hardware revision or firmware version. No wireless or newer-model support is claimed.
 
 ## Working with profiles
 
-The web editor requires a connected target keyboard and WebHID in a secure context such as HTTPS or localhost. A prior browser grant can trigger automatic reads on startup and device changes. Each read sends a short feature request. For hardware-free development, run the tests or use an environment without WebHID.
+The web editor requires a connected target keyboard and WebHID in a secure context such as HTTPS or localhost. Reads start only after **Connect keyboard**. Each read sends a short feature request. For hardware-free development, run the tests or use an environment without WebHID.
 
-- **Open** loads a YAML profile into the editor. **Save** downloads the local draft.
+- **Export snapshot** reads both modes again and checks the data in memory before requesting a download of `air75-v1.keymap.json`. It preserves all 256 words per mode, including unnamed slots. It excludes local edits, RGB and firmware.
+- **Check snapshot** checks the saved JSON, SHA-256 digest and reconstruction of both payloads locally without connecting or applying anything. A correctly framed stale or wrong-mode response can pass. The file cannot prove the keyboard’s state. Use HTTPS or localhost for Web Crypto. Keep the file unchanged. See the [format and evidence limits](docs/reports/task-04.md).
+- **Open** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. **Save** downloads the local draft.
 - **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It is a partial profile. **Revert** discards local edits.
 - **Write** and lighting **Apply** are disabled. The physical side switch selects the active keymap independently of the editor.
 
@@ -48,4 +50,4 @@ pnpm build
 
 Derived from [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors, based on [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors. The inherited sources retain their original copyright notices. NuPhy® is a trademark of NuPhy Studio.
 
-Modified for NuPhy Legacy on 2026-12-16. Changes include project identity, documentation, removal of analytics and read-only application safeguards. Distributed under [GPL-3.0-or-later](LICENSE), without warranty.
+Modified for NuPhy Legacy on 2026-12-16. Changes include project identity, documentation, removal of analytics, read-only application safeguards and offline snapshot verification. Distributed under [GPL-3.0-or-later](LICENSE), without warranty.

@@ -14,11 +14,11 @@ These instructions apply throughout this repository. Read [the roadmap](docs/ROA
 - Keep codecs, validation, descriptors and transport contracts in `packages/core`. Keep browser APIs and permission handling in the web adapter. Route UI operations through the bridge. Keep guide rendering independent of hardware initialization.
 - Use strict TypeScript for new core and boundary logic. Follow the existing UI style until a redesign is scoped. Prefer small, testable changes and existing dependencies. Justify new frameworks, services or transports before adding them.
 - Keep model definitions data-driven. Edit keymap YAML in `res/` and run `pnpm gen`. Review generated changes and layout alignment. Treat captured lighting templates separately. A shared USB identifier or a passing fixture does not establish support.
-- Preserve unknown data. Distinguish local drafts, sparse profile exports and verified full-device snapshots. Never claim success from a resolved send alone.
+- Preserve unknown data. Distinguish local drafts, sparse profile exports and raw keymap snapshots. Never claim success from a resolved send alone.
 
 ## Hardware safety
 
-- Default to hardware-free work. Never enumerate, open, read or send reports to physical devices without explicit authorization for that operation. Loading the app in a previously authorized browser can initiate reads. Use mocks or a browser with HID unavailable.
+- Default to hardware-free work. Never enumerate, open, read or send reports to physical devices without explicit authorization for that operation. Keep startup and offline snapshot checks free of device reads, even with a prior grant. Use mocks or a browser with HID unavailable.
 - Keep configuration writes disabled in the UI, bridge and transport. A read requires a short feature request. Allow only reviewed requests for the selected model. Never bypass the gate with a flag, console snippet, hidden shortcut or direct call to core or HID.
 - No firmware flashing or factory resets. Do not retry uncertain writes or experiment with RGB packets. Stop on a disconnect, unexpected response or readback mismatch.
 - Re-enabling writes is a separate review. Require validated complete snapshots, offline recovery tests, serialized operations, an explicit diff, consent and per-mode readback. RGB requires separate evidence and a recovery plan.
