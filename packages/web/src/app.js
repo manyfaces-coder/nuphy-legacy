@@ -22,7 +22,6 @@ import "@fontsource/nunito/800.css";
 import "./app.css";
 
 import { LIGHTING_EFFECTS } from "@nuphy-legacy/core";
-import YAML from "yaml";
 import * as bridge from "./bridge.js";
 import keyboards from "./keyboards.js";
 import modifiers from "./modifiers.js";
@@ -56,17 +55,8 @@ class Config {
         render();
     }
     unmarshall(config) {
-        let normalize = (section) => {
-            section = section ?? {};
-            for (let key in section) {
-                if (typeof section[key] === "string") {
-                    section[key] = { key: section[key] };
-                }
-            }
-            return section;
-        };
-        this.winRemap = normalize(config.keys);
-        this.macRemap = normalize(config.mackeys);
+        this.winRemap = config.keys ?? {};
+        this.macRemap = config.mackeys ?? {};
     }
     marshall() {
         return { keys: this.winRemap, mackeys: this.macRemap };
@@ -251,7 +241,7 @@ const KEYCODE_GROUPS = [
 
 function groupKeycodes(keycodes) {
     let groups = KEYCODE_GROUPS.map(([title]) => ({ title, names: [] }));
-    for (let name in keycodes) {
+    for (let name of Object.keys(keycodes)) {
         let index = KEYCODE_GROUPS.findIndex(([, pattern]) =>
             pattern.test(name),
         );
@@ -295,6 +285,10 @@ const KEYCODE_ALIASES = {
     rctrl: "control right",
 };
 
+function keycodeLabel(name) {
+    return name === "sysrq" ? "Print Screen (sysrq)" : name;
+}
+
 function keycodeMatches(name, needle) {
     if (name.toLowerCase().includes(needle)) {
         return true;
@@ -308,7 +302,7 @@ function setPickerValue(pickerButton, name) {
     // Choosing a named keycode clears any raw value it replaces.
     pickerButton.removeAttribute("data-raw");
     pickerButton.classList.remove("raw");
-    pickerButton.textContent = name;
+    pickerButton.textContent = keycodeLabel(name);
 }
 
 function openKeycodePicker(alt) {
@@ -352,7 +346,7 @@ function openKeycodePicker(alt) {
                                         ? "picker-item current"
                                         : "picker-item";
                                 item.setAttribute("data-value", name);
-                                item.innerHTML = name;
+                                item.textContent = keycodeLabel(name);
                                 item.onclick = () => pick(name);
                             }),
                         );
@@ -421,14 +415,16 @@ function startKeyCapture(alt, captureButton) {
         ev.preventDefault();
         ev.stopPropagation();
         cleanup();
-        let name = CAPTURE_CODE_MAP[ev.code];
+        let name = Object.hasOwn(CAPTURE_CODE_MAP, ev.code)
+            ? CAPTURE_CODE_MAP[ev.code]
+            : null;
         let selector = g(alt ? "#keycode-selector-alt" : "#keycode-selector");
         if (!name || !selector) {
             toast(`No mapping for the "${ev.code}" key.`, "warning");
             return;
         }
         let keycodes = keyboards[window.keyboardInfo.kind].keycodes;
-        if (!(name in keycodes)) {
+        if (!Object.hasOwn(keycodes, name)) {
             toast(`"${name}" is not available on this keyboard.`, "warning");
             return;
         }
@@ -454,7 +450,7 @@ function formatRemapEntry(entry) {
         return `0x${entry.raw.toString(16).padStart(8, "0")}`;
     }
     let mods = (entry.modifiers ?? []).map(modifierLabel).join("");
-    return `${mods}${entry.key ?? ""}`;
+    return `${mods}${keycodeLabel(entry.key ?? "")}`;
 }
 
 function normalizeRemapEntry(entry) {
@@ -543,19 +539,79 @@ function revertChanges() {
     render();
 }
 
-async function openConfigFile(file, token) {
+function chooseBracketIds(onChoose) {
+    modal((card, close) => {
+        card.appendChild(
+            n(
+                "h3",
+                (h) => (h.textContent = "Which bracket keys did you mean?"),
+            ),
+        );
+        card.appendChild(
+            n("p", (p) => {
+                p.textContent =
+                    "Older Air75 exports used rbracket for [ and lbracket for ]. Choose Old Nupsi to preserve those positions, or Literal IDs for lbracket = [ and rbracket = ].";
+            }),
+        );
+        card.appendChild(
+            n("p", (p) => {
+                p.textContent =
+                    "This replaces the local draft and applies to both modes. Output keys stay unchanged. Cancel if unsure or if the modes use different conventions.";
+            }),
+        );
+        card.appendChild(
+            n("p", (row) => {
+                row.className = "modal-buttons";
+                row.appendChild(button("Cancel", close));
+                for (const [label, ids] of [
+                    ["Old Nupsi", "nupsi-legacy"],
+                    ["Literal IDs", "literal"],
+                ]) {
+                    row.appendChild(
+                        button(label, () => {
+                            close();
+                            onChoose(ids);
+                        }),
+                    );
+                }
+            }),
+        );
+    });
+}
+
+let profileOpenRevision = 0;
+
+function isCurrentProfileOpen(token, revision) {
+    return (
+        token === bridge.currentSession() && revision === profileOpenRevision
+    );
+}
+
+function loadProfile(value, token, revision, bracketIds) {
+    if (!isCurrentProfileOpen(token, revision)) return;
     try {
-        const value = await file.text();
-        if (token !== bridge.currentSession()) return;
-        bridge.validateConfig(value);
-        window.config.unmarshall(YAML.parse(value) ?? {});
+        const profile = bridge.validateConfig(value, bracketIds);
+        window.config.unmarshall(profile);
+        window.currentKey = null;
         render();
         toast(
             "Profile loaded locally. Keyboard writes are disabled.",
             "success",
         );
     } catch (err) {
-        if (token === bridge.currentSession())
+        if (err instanceof bridge.AmbiguousBracketsError) {
+            chooseBracketIds((ids) => loadProfile(value, token, revision, ids));
+        } else {
+            showErrorPanel("Invalid YAML file", err.message);
+        }
+    }
+}
+
+async function openConfigFile(file, token, revision) {
+    try {
+        loadProfile(await file.text(), token, revision);
+    } catch (err) {
+        if (isCurrentProfileOpen(token, revision))
             showErrorPanel("Invalid YAML file", err.message);
     }
 }
@@ -569,12 +625,13 @@ function pickConfigFile() {
         return;
     }
     const token = bridge.currentSession();
+    const revision = ++profileOpenRevision;
     let input = n("input", (e) => {
         e.setAttribute("type", "file");
         e.setAttribute("accept", ".yml,.yaml");
         e.onchange = () => {
             if (input.files.length !== 0) {
-                return openConfigFile(input.files[0], token);
+                return openConfigFile(input.files[0], token, revision);
             }
         };
     });
@@ -582,7 +639,11 @@ function pickConfigFile() {
 }
 
 function downloadYaml(filename, object) {
-    downloadText(filename, YAML.stringify(object), "application/yaml");
+    downloadText(
+        filename,
+        bridge.serializeAir75Profile(object),
+        "application/yaml",
+    );
 }
 
 async function exportSnapshot() {
@@ -1153,7 +1214,7 @@ function renderKeyEditor(container, key, alt) {
                             "Raw value — choose a keycode to replace it";
                     } else {
                         pickerButton.setAttribute("data-value", value);
-                        pickerButton.textContent = value;
+                        pickerButton.textContent = keycodeLabel(value);
                         pickerButton.title = "Choose a keycode";
                     }
                     pickerButton.onclick = () => openKeycodePicker(alt);
@@ -1171,7 +1232,7 @@ function renderKeyEditor(container, key, alt) {
             row.appendChild(
                 n("div", (chips) => {
                     chips.className = "modifier-chips";
-                    for (let modifierID in modifiers) {
+                    for (let modifierID of Object.keys(modifiers)) {
                         chips.appendChild(
                             n("button", (chip) => {
                                 chip.id = alt
@@ -1311,7 +1372,7 @@ function readEditorInto(
         return;
     }
     let incomingModifiers = new Set();
-    for (let modifier in modifiers) {
+    for (let modifier of Object.keys(modifiers)) {
         let node = g(`#modifier-${modifier}${modifierSuffix}`);
         if (node && node.className.includes("selected")) {
             incomingModifiers.add(modifier);

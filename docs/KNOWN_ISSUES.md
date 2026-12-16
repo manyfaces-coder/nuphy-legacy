@@ -4,9 +4,8 @@ The [accepted Task 02 audit](reports/task-02.md) records the pre-fork findings w
 
 ## High priority
 
-- **Task 05 requirement · YAML dictionary validation.** The inherited [profile validator](../packages/core/src/yamlConfig.ts) can accept inherited object properties such as `constructor` as a physical key ID, output keycode or modifier. Reconstruction can then put a function into a keymap. Require own-property checks for all three dictionaries and regression tests rejecting inherited names in each position. Verify that invalid imports preserve the draft. This must be fixed before enabling configuration writes.
-
-- **Sparse YAML can lose data.** [Decoding](../packages/core/src/remapDecode.ts) keeps unknown words as raw values only at named indices. The original Air75 definitions cover 100 Windows and 96 Mac indices out of 256 each. In an offline example, a modified Mac arrow at word 149 disappeared on export. [Rebuilding](../packages/core/src/yamlConfig.ts) starts both modes from defaults, including an omitted section. Never treat a partial export as a complete backup.
+- **Sparse YAML can lose data.** [Decoding](../packages/core/src/remapDecode.ts) preserves unknown words only at named indices. Air75 now names 100 of 256 positions in each mode. Older exports could omit Mac arrows at 149–152. [Rebuilding](../packages/core/src/yamlConfig.ts) starts both modes from defaults, including an omitted section. Only a complete snapshot preserves all slots.
+- **Bracket ambiguity.** Original Air75 exports used reversed physical IDs. Unmarked files can also have literal names. [Migration](reports/task-05.md#profile-migration) requires a choice for these inputs. A single convention cannot represent a mixed file. Older readers may ignore the new marker.
 - **Response identity.** [Parsing](../packages/core/src/protocol.ts) checks report ID and exact size. The captures do not establish a GET mode echo. A stale response of the right shape could pass. File checksums cannot validate the source. The upstream device layer lacks write readback.
 - **Operation overlap.** Task 02 reproduced interleaved RGB transactions with a fake device. Writes remain blocked. The [Task 04F adapter](reports/task-04f.md) rejects overlapping operations on one WebHID device object, including direct wrappers. The bridge rejects ambiguous selections. A pending browser call can delay reuse of that object until cleanup finishes. Other tabs, distinct handles and external clients can still interfere. Save drafts before disconnecting or starting a new session.
 - **Recovery reference.** Nudelta is useful for independent native I/O comparison, but shares the keymap data and has no RGB implementation. Its [binary loader](https://github.com/donn/nudelta/blob/846874860c14a844e8316ba108511c0a07d985b4/src/main.cpp#L135-L164) does not require a complete read. Do not use that path for automated recovery.
@@ -24,16 +23,7 @@ Hypotheses, strongest evidence first, remain unconfirmed.
 
 ## Unmerged layout work
 
-Reviewed [Nupsi bd15225](https://github.com/apelleti/nupsi/compare/609d7c2...bd15225) without merging or cherry-picking. The three commits include cross-mode copying, corrections and regression coverage.
-
-| Area | Current issue and candidate correction |
-|---|---|
-| Mac arrows | The editor exposes four keys missing from [Mac indices](../res/Air75/indices_mac.yml). The branch maps Up, Down, Left, Right to words 149–152, consistent with the [dump](../util/usb/Air75_mac.annotated.hex). |
-| Brackets | Air75 YAML indices and UI IDs are both reversed, partly cancelling one another. Review both modes together with the labels. The candidate uses left 68 and right 159 and corrects Air75 and Halo75 keycap IDs. Plan migration for old named profiles. |
-| Scissors key | The Windows default and preset hint should reflect Print Screen (`sysrq`) at word 78 in the [dump](../util/usb/Air75_win.annotated.hex). The current UI shows Win+Shift+S. |
-| Regression tests | [Layout tests](https://github.com/apelleti/nupsi/blob/bd152252bb900c1fbb2e78bd9bab4af65d9e1534/packages/web/test/layouts.test.ts) check named slots, defaults, bracket identity and positional alignment. [Copy tests](https://github.com/apelleti/nupsi/blob/bd152252bb900c1fbb2e78bd9bab4af65d9e1534/packages/web/test/copyMode.test.ts) cover both directions, Alt/Cmd position, raw and Fn values, hidden slots and repeatability. |
-
-Task 02 ran 75 tests on that separate revision. The current project retains its own suite. Compare against source during tests to avoid stale compiled data. Cross-mode copying is outside the foundation scope.
+[Task 05](reports/task-05.md) selectively adopted the Air75 corrections from [Nupsi bd15225](https://github.com/apelleti/nupsi/compare/609d7c2...bd15225). [Layout tests](../packages/web/test/layouts.test.ts) cover the Mac arrows, both bracket keycaps, Windows Print Screen and preset defaults. Cross-mode copying and changes to other models remain outside scope. The [profile tests](../packages/core/test/profiles.test.ts) cover own-property checks and legacy migration. These checks establish consistency with supplied payloads. Physical behavior across firmware versions remains unverified.
 
 ## Other limits
 

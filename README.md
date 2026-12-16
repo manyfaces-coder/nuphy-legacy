@@ -29,6 +29,18 @@ The web editor requires a connected target keyboard and WebHID in a secure conte
 
 The app uses bundled assets and has no telemetry, accounts or mandatory online service.
 
+### Opening older Air75 profiles
+
+Mac arrows now have separate entries in `mackeys`. The scissors default is Print Screen (`sysrq`) on Windows and ⌘⇧4 on Mac. An explicit Win+Shift+S remap stays intact. Older exports may have omitted Mac arrows. Missing values cannot be recovered from YAML.
+
+If **Open** finds an unmarked physical `lbracket` or `rbracket` in either mode, it leaves the draft unchanged until you choose how to read the file.
+
+- **Old Nupsi** preserves the physical positions used by the original Air75 exporter. For example, `keys: {rbracket: esc}` puts Escape on `[`.
+- **Literal IDs** uses `lbracket` for `[` and `rbracket` for `]`. The same example puts Escape on `]`.
+- **Cancel** if unsure or if the file mixes conventions. Review each section separately in a copy. The choice covers both modes. Output codes such as `capslock: rbracket` never change.
+
+Keep the original and **Save** a separate copy after reviewing both modes. New exports with bracket inputs include `air75BracketIds: literal`. Older readers may ignore that field and reverse the keys again. [Task 05](docs/reports/task-05.md) includes offline migration instructions and validation limits.
+
 ## Development
 
 Tested with Node.js **22.14.0** and pnpm **12.29.0**. Use the versions pinned in [`.nvmrc`](.nvmrc) and [`package.json`](package.json). From the repository root run
@@ -50,4 +62,4 @@ pnpm build
 
 Derived from [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors, based on [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors. The inherited sources retain their original copyright notices. NuPhy® is a trademark of NuPhy Studio.
 
-Modified for NuPhy Legacy on 2026-12-16. Changes include project identity, documentation, removal of analytics, read-only application safeguards and offline snapshot verification. Distributed under [GPL-3.0-or-later](LICENSE), without warranty.
+Modified for NuPhy Legacy on 2026-12-16. Changes include project identity, documentation, removal of analytics, read-only application safeguards, offline snapshot verification, Air75 layout corrections and profile migration. Distributed under [GPL-3.0-or-later](LICENSE), without warranty.

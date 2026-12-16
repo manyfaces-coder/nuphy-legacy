@@ -17,18 +17,18 @@
 */
 import YAML from "yaml";
 import { SNAPSHOT_FORMAT } from "./snapshot.js";
-import { KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
+import type { RemapEntry } from "./remapDecode.js";
+import { AIR75, KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
 import { ConfigError } from "./errors.js";
 
-const TOP_LEVEL: Record<KeyboardMode, string> = {
+const TOP_LEVEL = {
     win: "keys",
     mac: "mackeys",
-};
+} as const;
 
-interface KeyRemap {
-    key?: string;
-    modifiers?: string[];
-    raw?: number;
+export interface YamlProfile {
+    keys: Record<string, RemapEntry>;
+    mackeys: Record<string, RemapEntry>;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -49,36 +49,56 @@ function parseUint32(value: unknown, context: string): number {
     return value >>> 0;
 }
 
+function isRaw(entry: RemapEntry): entry is { raw: number } {
+    return Object.hasOwn(entry, "raw");
+}
+
 function normalizeEntry(
     topLevelKey: string,
     keyID: string,
     value: unknown,
-): KeyRemap {
-    if (typeof value === "string") {
-        return { key: value };
-    }
+): RemapEntry {
+    const context = `${topLevelKey}.${keyID}`;
+    if (typeof value === "string") return { key: value };
     if (!isPlainObject(value)) {
         throw new ConfigError(
-            `Invalid config in ${topLevelKey}.${keyID}: expected a key name or a map.`,
+            `Invalid config in ${context}: expected a key name or a map.`,
         );
     }
-    const remap: KeyRemap = {};
-    if (value.raw !== undefined && value.raw !== null) {
-        remap.raw = parseUint32(value.raw, `${topLevelKey}.${keyID}`);
-        return remap;
-    }
-    if (typeof value.key === "string") {
-        remap.key = value.key;
-    }
-    if (value.modifiers !== undefined && value.modifiers !== null) {
-        if (!Array.isArray(value.modifiers)) {
+    const raw = Object.hasOwn(value, "raw") ? value.raw : null;
+    const key = Object.hasOwn(value, "key") ? value.key : null;
+    const modifiers = Object.hasOwn(value, "modifiers")
+        ? value.modifiers
+        : null;
+    if (raw != null) {
+        if (
+            key != null ||
+            (modifiers != null &&
+                !(Array.isArray(modifiers) && modifiers.length === 0))
+        ) {
             throw new ConfigError(
-                `Invalid config in ${topLevelKey}.${keyID}: modifiers is not an array.`,
+                `Invalid config in ${context}: raw cannot be combined with a key or modifiers.`,
             );
         }
-        remap.modifiers = value.modifiers.map(String);
+        return { raw: parseUint32(raw, context) };
     }
-    return remap;
+    if (typeof key !== "string") {
+        throw new ConfigError(
+            `Invalid config in ${context}: missing 'key' field.`,
+        );
+    }
+    if (modifiers == null) return { key };
+    if (!Array.isArray(modifiers)) {
+        throw new ConfigError(
+            `Invalid config in ${context}: modifiers is not an array.`,
+        );
+    }
+    if (!modifiers.every((name) => typeof name === "string")) {
+        throw new ConfigError(
+            `Invalid config in ${context}: expected modifier names.`,
+        );
+    }
+    return { key, modifiers: [...modifiers] };
 }
 
 // YAML aliases can share subtrees or form cycles. Visit each container once
@@ -121,12 +141,8 @@ function rejectEmbeddedSnapshots(root: Record<string, unknown>): void {
     }
 }
 
-function getModeSection(
-    config: unknown,
-    mode: KeyboardMode,
-): Record<string, unknown> | null {
-    const topLevelKey = TOP_LEVEL[mode];
-    if (config === null) return null; // Empty YAML document.
+function parseDocument(text: string): Record<string, unknown> {
+    const config = YAML.parse(text) ?? {};
     if (!isPlainObject(config)) {
         throw new ConfigError("Expected a YAML profile map.");
     }
@@ -138,47 +154,89 @@ function getModeSection(
     ) {
         throw new ConfigError("Expected keys or mackeys in the YAML profile.");
     }
-    const section = config[topLevelKey];
-    if (section === undefined || section === null) {
-        return null;
+    return config;
+}
+
+export type Air75BracketIds = "literal" | "nupsi-legacy";
+
+export interface ValidateOptions {
+    /** Allow raw words from named device slots (default true). */
+    rawOk?: boolean;
+    /** Explicit interpretation of unmarked Air75 physical bracket IDs. */
+    air75BracketIds?: Air75BracketIds;
+}
+
+export class AmbiguousBracketsError extends ConfigError {
+    override name = "AmbiguousBracketsError";
+    constructor() {
+        super(
+            "Choose literal or nupsi-legacy for air75BracketIds before importing bracket keys.",
+        );
     }
-    if (!isPlainObject(section)) {
+}
+
+function hasBrackets(section: Record<string, RemapEntry>): boolean {
+    return (
+        Object.hasOwn(section, "lbracket") || Object.hasOwn(section, "rbracket")
+    );
+}
+
+// Old Air75 exports used rbracket for slot 68 and lbracket for 159.
+// Rename inputs simultaneously, never the output code or modifier flags.
+function resolveBrackets(
+    descriptor: KeyboardDescriptor,
+    config: Record<string, unknown>,
+    sections: Record<string, RemapEntry>[],
+    choice?: Air75BracketIds,
+): void {
+    if (descriptor.name !== AIR75.name) return;
+    const marked = Object.hasOwn(config, "air75BracketIds");
+    const convention = marked ? config.air75BracketIds : choice;
+    if (!marked && choice === undefined) {
+        if (sections.some(hasBrackets)) throw new AmbiguousBracketsError();
+        return;
+    }
+    if (convention !== "literal" && convention !== "nupsi-legacy") {
+        throw new ConfigError("Unknown air75BracketIds convention.");
+    }
+    if (choice !== undefined && choice !== convention) {
+        throw new ConfigError("Conflicting air75BracketIds conventions.");
+    }
+    if (convention === "literal") return;
+    for (const section of sections) {
+        const lbracket = Object.hasOwn(section, "lbracket") && section.lbracket;
+        const rbracket = Object.hasOwn(section, "rbracket") && section.rbracket;
+        delete section.lbracket;
+        delete section.rbracket;
+        if (lbracket) section.rbracket = lbracket;
+        if (rbracket) section.lbracket = rbracket;
+    }
+}
+
+function validateSection(
+    descriptor: KeyboardDescriptor,
+    config: Record<string, unknown>,
+    mode: KeyboardMode,
+    { rawOk = true }: ValidateOptions,
+): Record<string, RemapEntry> {
+    const topLevelKey = TOP_LEVEL[mode];
+    const keys = Object.hasOwn(config, topLevelKey)
+        ? config[topLevelKey]
+        : null;
+    if (keys == null) return {};
+    if (!isPlainObject(keys)) {
         throw new ConfigError(
             `Invalid config file: '${topLevelKey}' is not a map.`,
         );
     }
-    return section;
-}
-
-export interface ValidateOptions {
-    /** Allow `raw:` entries (default true). Needed to round-trip on-device
-     *  words the app can't name. */
-    rawOk?: boolean;
-}
-
-/**
- * Validates one mode's section of a .yml profile against a keyboard.
- * Mirrors NuPhy::validateYAMLKeymap in the C++ implementation, including
- * its error messages.
- */
-export function validateYamlKeymap(
-    descriptor: KeyboardDescriptor,
-    yamlString: string,
-    mode: KeyboardMode,
-    { rawOk = true }: ValidateOptions = {},
-): void {
-    const topLevelKey = TOP_LEVEL[mode];
-    const keys = getModeSection(YAML.parse(yamlString), mode);
-    if (keys === null) {
-        return;
-    }
-
+    // Allocate independent entries even when YAML aliases share input objects.
+    const result: Record<string, RemapEntry> = {};
     const indices = descriptor.indicesByKeyName[mode];
     const keycodes = descriptor.keycodesByKeyName;
     const modifiersByName = descriptor.modifiersByModifierName;
 
     for (const [keyID, rawValue] of Object.entries(keys)) {
-        if (indices[keyID] === undefined) {
+        if (!Object.hasOwn(indices, keyID)) {
             throw new ConfigError(
                 `Invalid config in ${topLevelKey}: a key for '${keyID}' does not exist in '${
                     mode === "mac" ? "Mac" : "Windows"
@@ -188,7 +246,8 @@ export function validateYamlKeymap(
 
         const remap = normalizeEntry(topLevelKey, keyID, rawValue);
 
-        if (remap.raw !== undefined) {
+        result[keyID] = remap;
+        if (isRaw(remap)) {
             if (!rawOk) {
                 throw new ConfigError(
                     `Invalid config in ${topLevelKey}.${keyID}: raw configurations are not supported by the Nupsi GUI.`,
@@ -197,25 +256,60 @@ export function validateYamlKeymap(
             continue;
         }
 
-        if (remap.key === undefined) {
-            throw new ConfigError(
-                `Invalid config in ${topLevelKey}.${keyID}: missing 'key' field.`,
-            );
-        }
-        if (keycodes[remap.key] === undefined) {
+        if (!Object.hasOwn(keycodes, remap.key)) {
             throw new ConfigError(
                 `Invalid config in ${topLevelKey}.${keyID}: a code for key '${remap.key}' was not found.`,
             );
         }
 
         for (const modifierName of remap.modifiers ?? []) {
-            if (modifiersByName[modifierName] === undefined) {
+            if (!Object.hasOwn(modifiersByName, modifierName)) {
                 throw new ConfigError(
                     `Invalid config in ${topLevelKey}.${keyID}: Unknown modifier ${modifierName}: make sure you're not adding a direction, e.g. lalt instead of alt`,
                 );
             }
         }
     }
+    return result;
+}
+
+/** Validate just the selected mode, retaining the single-mode API. */
+export function validateYamlKeymap(
+    descriptor: KeyboardDescriptor,
+    yamlString: string,
+    mode: KeyboardMode,
+    options: ValidateOptions = {},
+): void {
+    const config = parseDocument(yamlString);
+    const section = validateSection(descriptor, config, mode, options);
+    resolveBrackets(descriptor, config, [section], options.air75BracketIds);
+}
+
+/** Return the same validated, canonical inputs for editing and encoding. */
+export function parseYamlProfile(
+    descriptor: KeyboardDescriptor,
+    yamlString: string,
+    options: ValidateOptions = {},
+): YamlProfile {
+    const config = parseDocument(yamlString);
+    const keys = validateSection(descriptor, config, "win", options);
+    const mackeys = validateSection(descriptor, config, "mac", options);
+    resolveBrackets(
+        descriptor,
+        config,
+        [keys, mackeys],
+        options.air75BracketIds,
+    );
+    return { keys, mackeys };
+}
+
+/** Both local drafts and decoded device remaps use literal physical IDs. */
+export function serializeAir75Profile({ keys, mackeys }: YamlProfile): string {
+    const marker =
+        hasBrackets(keys) || hasBrackets(mackeys)
+            ? { air75BracketIds: "literal" }
+            : {};
+    return YAML.stringify({ ...marker, keys, mackeys });
 }
 
 /**
@@ -227,36 +321,35 @@ export function buildKeymapsFromYaml(
     yamlString: string,
     options: ValidateOptions = {},
 ): { win: number[]; mac: number[] } {
-    validateYamlKeymap(descriptor, yamlString, "win", options);
-    validateYamlKeymap(descriptor, yamlString, "mac", options);
-
-    const config = YAML.parse(yamlString);
+    const config = parseYamlProfile(descriptor, yamlString, options);
     const result = { win: [] as number[], mac: [] as number[] };
 
     for (const mode of ["win", "mac"] as const) {
         const topLevelKey = TOP_LEVEL[mode];
         const keymap = [...descriptor.defaultKeymap[mode]];
         const indices = descriptor.indicesByKeyName[mode];
-        const section = getModeSection(config, mode) ?? {};
+        const section = config[topLevelKey];
 
-        for (const [keyID, rawValue] of Object.entries(section)) {
+        for (const [keyID, remap] of Object.entries(section)) {
             const index = indices[keyID]!;
             // Guard the descriptor's own invariant (as finalizeKeymap does for
             // aliases): an out-of-range index would grow the array with holes
             // that serialize as extra zero words and corrupt the report.
-            if (index >= keymap.length) {
+            if (
+                !Number.isInteger(index) ||
+                index < 0 ||
+                index >= keymap.length
+            ) {
                 throw new ConfigError(
                     `Invalid keyboard data: index ${index} for '${keyID}' is out of range (keymap length ${keymap.length}).`,
                 );
             }
-            const remap = normalizeEntry(topLevelKey, keyID, rawValue);
-
-            if (remap.raw !== undefined) {
+            if (isRaw(remap)) {
                 keymap[index] = remap.raw;
                 continue;
             }
 
-            let code = descriptor.keycodesByKeyName[remap.key!]!;
+            let code = descriptor.keycodesByKeyName[remap.key]!;
             for (const modifierName of remap.modifiers ?? []) {
                 code =
                     (code |

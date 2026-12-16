@@ -20,6 +20,12 @@ The current target uses product string `Air75`, VID/PID `05ac:024f` and vendor u
 
 A read sends `05 84 D8 00 00 00` for Windows or `05 84 D4 00 00 00` for Mac, then requests feature report 6. The core includes the report ID at offset zero. The adapter passes it separately on send. The decoder requires ID 6 and exactly 1,032 bytes including an eight-byte prefix, then checks the little-endian round trip of all 256 words. Bytes 1–7 are opaque. RGB handshakes also use ID 5, so allowing that ID alone would be unsafe.
 
+## Air75 YAML profiles
+
+The [core loader](../packages/core/src/yamlConfig.ts) scans for embedded snapshots and normalizes each mode into independent, validated remap entries. Physical IDs, output codes and modifier names must be own properties of the corresponding descriptor dictionaries. Both the editor and offline keymap builder use this result. The editor never reparses unchecked file contents into its draft.
+
+For Air75, unmarked physical bracket IDs require an explicit convention. The editor offers a cancellable choice and rechecks the selection session before accepting it. Only the physical input names change under the old convention. Both draft and named-remap downloads use `serializeAir75Profile` to mark literal bracket inputs. See [Task 05](reports/task-05.md#profile-migration). This path does not process raw snapshots.
+
 ## Keymap snapshots
 
 The adapter reserves each WebHID `HIDDevice` object before opening. A pair keeps one owner across both mode-specific open/close cycles and offline verification. Direct wrappers and direct channel opens use the same reservation. A closed channel cannot operate on or release a newer owner. A different device can proceed independently. This lock covers wrappers in one adapter instance. Other clients, tabs and separately exposed device objects are outside its scope.

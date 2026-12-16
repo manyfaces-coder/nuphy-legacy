@@ -103,8 +103,7 @@ function keyActionOptions(id, defaultOption) {
     ];
 }
 
-// Windows keymap only. On Mac both layers ship as plain F1–F12: it is macOS
-// itself that turns them into brightness/media, from System Settings.
+// Windows keymap only. The Mac capture has backlight controls at F5/F6.
 const FN_ROW_SWAP = {
     f1: "brightnessdown",
     f2: "brightnessup",
@@ -217,7 +216,7 @@ export const PRESET_GROUPS = [
     {
         id: "f-row",
         label: "F-row",
-        hint: "Windows keymap only — in Mac mode the keyboard sends plain F1–F12 and it is macOS that turns them into brightness and media, from System Settings › Keyboard.",
+        hint: "Windows keymap only. Mac defaults include backlight controls on F5 and F6.",
         options: [
             {
                 id: "f-keys-first",
@@ -239,7 +238,7 @@ export const PRESET_GROUPS = [
         hint: "Top row, left of 🐱.",
         options: keyActionOptions("screenshot", {
             label: "Screenshot",
-            hint: "Win+Shift+S on Windows, ⌘⇧4 on Mac — what the keycap says.",
+            hint: "Print Screen on Windows, ⌘⇧4 on Mac.",
         }),
     },
     {

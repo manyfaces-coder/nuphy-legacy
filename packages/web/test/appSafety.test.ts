@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
     AIR75,
     createSnapshot,
+    parseYamlProfile,
     serializeSnapshot,
     serializeKeymapWords,
 } from "@nuphy-legacy/core";
@@ -11,12 +12,25 @@ import {
 function setup() {
     const nodes: HTMLElement[] = [];
     function element(tagName: string) {
+        const attrs = new Map<string, string>();
         const node = {
             tagName,
             style: {},
             appendChild: vi.fn(),
             append: vi.fn(),
-            setAttribute: vi.fn(),
+            setAttribute: (name: string, value: string) =>
+                attrs.set(name, value),
+            getAttribute: (name: string) => attrs.get(name) ?? null,
+            removeAttribute: (name: string) => attrs.delete(name),
+            classList: {
+                add: vi.fn(),
+                remove: vi.fn(),
+                toggle(name: string) {
+                    const classes = new Set(node.className.split(" "));
+                    if (!classes.delete(name)) classes.add(name);
+                    node.className = [...classes].join(" ");
+                },
+            },
             click: vi.fn(),
             remove: vi.fn(),
         } as unknown as HTMLElement;
@@ -37,12 +51,32 @@ function setup() {
             currentTarget: target,
         } as unknown as PointerEvent);
     };
+    const byId = (id: string) => latest((n) => n.id === id)!;
+    const select = (id: string) => {
+        const node = byId(id);
+        node.onclick!.call(node, {
+            currentTarget: node,
+        } as unknown as PointerEvent);
+    };
+    let keydown!: (event: unknown) => void;
+    const capture = (code: string) => {
+        click("⌨");
+        keydown({ code, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    };
     const doc = {
+        addEventListener: (type: string, callback: typeof keydown) => {
+            if (type === "keydown") keydown = callback;
+        },
+        removeEventListener: vi.fn(),
         body: element("body"),
         createElement: element,
         createTextNode: (text: string) => text,
         querySelector: (selector: string) =>
-            latest((n) => n.className?.split(" ").includes(selector.slice(1))),
+            selector.startsWith("#")
+                ? byId(selector.slice(1))
+                : latest((n) =>
+                      n.className?.split(" ").includes(selector.slice(1)),
+                  ),
     };
     const state = {
         keyboardInfo: null,
@@ -94,6 +128,9 @@ function setup() {
         button,
         state,
         loadProfile,
+        byId,
+        select,
+        capture,
         disconnect: () => disconnect({ device: a }),
         latest,
     };
@@ -243,4 +280,172 @@ it("preserves a metadata-bearing draft after nested snapshot import attempts", a
         await ui.loadProfile(text);
         expect(ui.state.config.marshall()).toEqual(draft);
     }
+});
+
+it("keeps the draft on invalid names, cancellation and stale bracket choices", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {capslock: esc}");
+    const draft = structuredClone(ui.state.config.marshall());
+    for (const bad of [
+        "keys: {__proto__: a}",
+        "mackeys: {up: constructor}",
+        "keys: {esc: {key: a, modifiers: [prototype]}}",
+        "keys: {lbracket: esc}\nmackeys: {left: toString}",
+        "air75BracketIds: future\nkeys: {rbracket: esc}",
+    ]) {
+        await ui.loadProfile(bad);
+        expect(ui.state.config.marshall()).toEqual(draft);
+        expect(ui.button("Old Nupsi")).toBeUndefined();
+    }
+    const text = "keys: {rbracket: esc}";
+    await ui.loadProfile(text);
+    expect(ui.state.config.marshall()).toEqual(draft);
+    ui.click("Cancel");
+    expect(ui.state.config.marshall()).toEqual(draft);
+    await ui.loadProfile(text);
+    ui.disconnect();
+    await ui.click("Connect keyboard");
+    const replacement = structuredClone(ui.state.config.marshall());
+    ui.click("Old Nupsi");
+    expect(ui.state.config.marshall()).toEqual(replacement);
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.b.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("opens both interpretations, saves marked YAML and reopens without another choice", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    const text = "keys: {rbracket: lbracket}\nmackeys: {lbracket: {raw: 42}}";
+    await ui.loadProfile(text);
+    ui.click("Literal IDs");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { rbracket: { key: "lbracket" } },
+        mackeys: { lbracket: { raw: 42 } },
+    });
+    await ui.loadProfile(text);
+    ui.click("Old Nupsi");
+    const migrated = {
+        keys: { lbracket: { key: "lbracket" } },
+        mackeys: { rbracket: { raw: 42 } },
+    };
+    expect(ui.state.config.marshall()).toEqual(migrated);
+    const download = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+    try {
+        ui.click("Save");
+        const saved = await (download.mock.calls[0]![0] as Blob).text();
+        expect(saved).toContain("air75BracketIds: literal");
+        await ui.loadProfile("");
+        await ui.loadProfile(saved);
+        expect(ui.state.config.marshall()).toEqual(migrated);
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+
+        ui.response.setUint32(8 + 68 * 4, 0x29000000, true);
+        await ui.click("Export remaps");
+        const exported = await (download.mock.calls[1]![0] as Blob).text();
+        expect(parseYamlProfile(AIR75, exported).keys.lbracket).toEqual({
+            key: "esc",
+        });
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(4);
+    } finally {
+        download.mockRestore();
+    }
+});
+
+it("selects physical brackets, captures outputs, toggles modifiers and clears exact defaults", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("");
+    ui.select("screenshot");
+    expect(ui.byId("keycode-selector").textContent).toMatch(/Print Screen/);
+    expect(ui.byId("modifier-shift").className).not.toContain("selected");
+    ui.capture("KeyS");
+    ui.select("modifier-shift");
+    ui.select("modifier-meta");
+    expect(ui.state.config.marshall()).toMatchObject({
+        keys: { screenshot: { key: "s", modifiers: ["shift", "meta"] } },
+    });
+    ui.capture("PrintScreen");
+    ui.select("modifier-shift");
+    ui.select("modifier-meta");
+    expect(ui.state.config.marshall()).toEqual({ keys: {}, mackeys: {} });
+    ui.select("lbracket");
+    ui.capture("BracketRight");
+    ui.click("Mac");
+    ui.select("up");
+    ui.capture("BracketLeft");
+    ui.select("modifier-ctrl");
+    ui.select("rbracket");
+    ui.capture("ArrowLeft");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { lbracket: { key: "rbracket" } },
+        mackeys: {
+            up: { key: "lbracket", modifiers: ["ctrl"] },
+            rbracket: { key: "left" },
+        },
+    });
+    ui.select("screenshot");
+    expect(ui.byId("keycode-selector").getAttribute("data-value")).toBe("num4");
+    for (const id of ["meta", "shift"])
+        expect(ui.byId("modifier-" + id).className).toContain("selected");
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("ignores an older file read after opening another profile on the same keyboard", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    ui.click("Open");
+    const older = ui.latest(
+        (node) => node.tagName === "input",
+    ) as HTMLInputElement;
+    let finish!: (text: string) => void;
+    Object.assign(older, {
+        files: [
+            {
+                text: () =>
+                    new Promise<string>((resolve) => {
+                        finish = resolve;
+                    }),
+            },
+        ],
+    });
+    const pending = older.onchange!.call(older, {} as Event);
+    await ui.loadProfile("keys: {capslock: a}");
+    finish("keys: {rbracket: esc}");
+    await pending;
+    expect(ui.button("Old Nupsi")).toBeUndefined();
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { capslock: { key: "a" } },
+        mackeys: {},
+    });
+});
+
+it("ignores an older bracket choice after another profile is opened", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {rbracket: esc}");
+    expect(ui.button("Old Nupsi")).toBeDefined();
+    await ui.loadProfile("keys: {capslock: a}");
+    ui.click("Old Nupsi");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { capslock: { key: "a" } },
+        mackeys: {},
+    });
 });

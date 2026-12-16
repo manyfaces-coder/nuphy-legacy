@@ -388,8 +388,8 @@ export const Air75 = {
                     id: "screenshot",
                     color: "gray",
                     label: "✂️",
-                    defaultMapping: mac ? "num4" : "s",
-                    defaultModifiers: ["meta", "shift"],
+                    defaultMapping: mac ? "num4" : "sysrq",
+                    defaultModifiers: mac ? ["meta", "shift"] : [],
                 }),
                 new Key({
                     id: "assistant",
@@ -435,13 +435,13 @@ export const Air75 = {
                 new Key({ id: "o" }),
                 new Key({ id: "p" }),
                 new Key({
-                    id: "rbracket",
+                    id: "lbracket",
                     label: "[",
                     name: "Left Bracket",
                     altLabel: "{",
                 }),
                 new Key({
-                    id: "lbracket",
+                    id: "rbracket",
                     label: "]",
                     name: "Right Bracket",
                     altLabel: "}",

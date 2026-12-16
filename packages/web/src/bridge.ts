@@ -19,7 +19,8 @@ import {
     LightingOptions,
     NuPhyKeyboard,
     PRODUCT_ID,
-    RemapEntry,
+    Air75BracketIds,
+    YamlProfile,
     USAGE,
     USAGE_PAGE,
     VENDOR_ID,
@@ -27,7 +28,7 @@ import {
     serializeSnapshot,
     verifySnapshot,
     remapsFromKeymap,
-    validateYamlKeymap,
+    parseYamlProfile,
 } from "@nuphy-legacy/core";
 import {
     WRITES_DISABLED,
@@ -38,6 +39,10 @@ import {
 } from "./webHidTransport.js";
 
 export { WRITES_DISABLED };
+export {
+    AmbiguousBracketsError,
+    serializeAir75Profile,
+} from "@nuphy-legacy/core";
 
 export interface KeyboardInfo {
     info: string;
@@ -137,10 +142,13 @@ function requireKeyboard(): NuPhyKeyboard {
 }
 
 /** A saved profile may contain raw words from named slots. */
-export function validateConfig(yamlText: string): void {
-    const kb = requireKeyboard();
-    validateYamlKeymap(kb.descriptor, yamlText, "win", { rawOk: true });
-    validateYamlKeymap(kb.descriptor, yamlText, "mac", { rawOk: true });
+export function validateConfig(
+    yamlText: string,
+    air75BracketIds?: Air75BracketIds,
+): YamlProfile {
+    return parseYamlProfile(requireKeyboard().descriptor, yamlText, {
+        air75BracketIds,
+    });
 }
 
 // Reject before opening a device, even for direct callers outside the UI.
@@ -152,10 +160,7 @@ export async function setLighting(_options: LightingOptions): Promise<never> {
     throw new Error(WRITES_DISABLED);
 }
 
-export interface CurrentRemaps {
-    keys: Record<string, RemapEntry>;
-    mackeys: Record<string, RemapEntry>;
-}
+export type CurrentRemaps = YamlProfile;
 
 async function readBoth<T>(
     finish: (kb: NuPhyKeyboard, win: number[], mac: number[]) => Promise<T>,

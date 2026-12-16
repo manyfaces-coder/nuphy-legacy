@@ -11,6 +11,8 @@ import {
     parseAnnotatedHex,
     parseKeymapReport,
     prepareRestore,
+    remapsFromKeymap,
+    serializeAir75Profile,
     serializeSnapshot,
     verifySnapshot,
     ProtocolError,
@@ -71,6 +73,10 @@ describe("version 1 snapshots", () => {
         const verified = await verifySnapshot(text, original);
         expect(verified).toEqual(original);
         const { sha256, ...body } = verified;
+        // Task 04F fixture fingerprint, before bracket or arrow corrections.
+        expect(sha256).toBe(
+            "f2b09acb77bf777a06ce902e6f6321ae5312e8ed2bb73ff893da0e25ca299eee",
+        );
         expect(sha256).toBe(
             createHash("sha256").update(JSON.stringify(body)).digest("hex"),
         );
@@ -81,6 +87,36 @@ describe("version 1 snapshots", () => {
         await expect(
             deserializeSnapshot("keys: {capslock: esc}"),
         ).rejects.toThrow();
+    });
+
+    it("keeps pre-migration raw slots independent of named profile processing", async () => {
+        const payloads = { win: win.slice(), mac: mac.slice() };
+        for (const mode of ["win", "mac"] as const) {
+            const view = new DataView(payloads[mode].buffer);
+            for (const slot of [6, 68, 78, 144, 149, 150, 151, 152, 159, 255]) {
+                view.setUint32(
+                    slot * 4,
+                    (mode === "win" ? 0xff000000 : 0xdead0000) + slot,
+                    true,
+                );
+            }
+        }
+        const original = await createSnapshot(
+            parseKeymapReport(response(payloads.win)),
+            parseKeymapReport(response(payloads.mac)),
+        );
+        const text = await serializeSnapshot(original);
+        const saved = serializeAir75Profile({
+            keys: remapsFromKeymap(AIR75, original.win, "win"),
+            mackeys: remapsFromKeymap(AIR75, original.mac, "mac"),
+        });
+        const sparse = buildKeymapsFromYaml(AIR75, saved);
+        expect(sparse.mac[149]).toBe(original.mac[149]);
+        expect(sparse.mac[255]).not.toBe(original.mac[255]);
+        expect(await serializeSnapshot(original)).toBe(text);
+        expect(await prepareRestore(await deserializeSnapshot(text))).toEqual(
+            payloads,
+        );
     });
 
     it("preserves unnamed slots, unknown words, flags and unsigned boundaries", async () => {
