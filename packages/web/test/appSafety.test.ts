@@ -505,3 +505,78 @@ it("previews both modes from local files without WebHID or draft edits", async (
     expect(ui.hid.getDevices).not.toHaveBeenCalled();
     expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
 });
+
+it("shows replacement resets only for the chosen mode and invalidates stale comparisons without HID", async () => {
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const draft = ui.state.config.marshall();
+    ui.click("Предпросмотр изменений");
+    const control = ui.latest(
+        (node) =>
+            node.tagName === "select" &&
+            node.getAttribute("aria-describedby") === "preview-policy",
+    ) as HTMLSelectElement;
+    const change = (value: string) => {
+        control.value = value;
+        control.onchange!.call(control, {} as Event);
+    };
+    const results = ui.latest(
+        (n) => n.className === "snapshot-preview-results",
+    )!;
+    const snapshot = ui.latest(
+        (n) => (n as HTMLInputElement).accept === ".json",
+    )!;
+    const profile = ui.latest(
+        (n) => (n as HTMLInputElement).accept === ".yml,.yaml",
+    )!;
+    const win = [...AIR75.defaultKeymap.win];
+    win[AIR75.indicesByKeyName.win.capslock!] = AIR75.keycodesByKeyName.b!;
+    const text = await serializeSnapshot(
+        await createSnapshot(win, AIR75.defaultKeymap.mac),
+    );
+    Object.assign(snapshot, { files: [{ text: async () => text }] });
+    Object.assign(profile, { files: [{ text: async () => "keys: {}" }] });
+    expect(control.value).toBe("merge");
+    change("replace-both");
+    await ui.click("Сравнить файлы");
+    expect(results.textContent).toContain("«mackeys»");
+    change("replace-win");
+    expect(results.textContent).toBe("");
+    expect(ui.byId("preview-policy").textContent).toContain("Пустой раздел");
+    await ui.click("Сравнить файлы");
+    for (const label of [
+        "Windows (1)",
+        "Результат",
+        "Caps Lock (по умолчанию)",
+        "Не выбрана · остаётся как в снимке",
+    ]) {
+        expect(ui.latest((n) => n.textContent === label)).toBeDefined();
+    }
+    let finish!: (yaml: string) => void;
+    const delayed = new Promise<string>((resolve) => {
+        finish = resolve;
+    });
+    Object.assign(profile, { files: [{ text: () => delayed }] });
+    const pending = ui.click("Сравнить файлы");
+    change("replace-mac");
+    finish("keys: {capslock: bad}");
+    await pending;
+    expect(results.textContent).toBe("");
+    profile.onchange!.call(profile, {} as Event);
+    expect(control.value).toBe("merge");
+    expect(ui.byId("preview-policy").textContent).toContain(
+        "только клавиши из профиля",
+    );
+    expect(ui.state.config.marshall()).toEqual(draft);
+    for (const mock of [
+        ui.hid.getDevices,
+        ui.hid.requestDevice,
+        ui.a.open,
+        ui.a.receiveFeatureReport,
+        ui.a.sendFeatureReport,
+    ]) {
+        expect(mock).not.toHaveBeenCalled();
+    }
+});

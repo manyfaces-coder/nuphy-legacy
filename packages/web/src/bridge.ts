@@ -30,6 +30,7 @@ import {
     remapsFromKeymap,
     parseYamlProfile,
     previewAir75Profile,
+    type PreviewStrategy,
     describeAir75Word,
 } from "@nuphy-legacy/core";
 import {
@@ -46,11 +47,16 @@ export async function compareProfileFiles(
     snapshotText: string,
     profileText: string,
     air75BracketIds?: Air75BracketIds,
+    strategy: PreviewStrategy = "merge",
 ) {
-    return previewAir75Profile(snapshotText, profileText, { air75BracketIds });
+    return previewAir75Profile(snapshotText, profileText, {
+        air75BracketIds,
+        strategy,
+    });
 }
 export {
     AmbiguousBracketsError,
+    ReplacementError,
     serializeAir75Profile,
 } from "@nuphy-legacy/core";
 

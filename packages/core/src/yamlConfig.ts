@@ -291,7 +291,14 @@ export function parseYamlProfile(
     yamlString: string,
     options: ValidateOptions = {},
 ): YamlProfile {
-    const config = parseDocument(yamlString);
+    return validateProfile(descriptor, parseDocument(yamlString), options);
+}
+
+function validateProfile(
+    descriptor: KeyboardDescriptor,
+    config: Record<string, unknown>,
+    options: ValidateOptions,
+): YamlProfile {
     const keys = validateSection(descriptor, config, "win", options);
     const mackeys = validateSection(descriptor, config, "mac", options);
     resolveBrackets(
@@ -359,23 +366,70 @@ export interface PreviewChange {
     readonly physicalKey: string;
     readonly before: number;
     readonly after: number;
+    /** The profile omitted this slot and the selected replacement restores it. */
+    readonly fromDefault?: true;
 }
 
-/** Merge preview only: omitted positions are never reset to defaults. */
+export type PreviewStrategy =
+    "merge" | "replace-win" | "replace-mac" | "replace-both";
+
+export class ReplacementError extends ConfigError {
+    override name = "ReplacementError";
+    constructor(
+        readonly section: "keys" | "mackeys",
+        readonly reason: "missing" | "protected",
+    ) {
+        super(
+            reason === "missing"
+                ? `Replacement requires an explicit '${section}' map.`
+                : `Replacement cannot change the protected '${section}.fn' slot.`,
+        );
+    }
+}
+
+/** Offline comparison only. Replacement always names its target modes. */
 export async function previewAir75Profile(
     snapshotText: string,
     profileText: string,
-    options: ValidateOptions = {},
+    {
+        strategy = "merge",
+        ...options
+    }: ValidateOptions & {
+        strategy?: PreviewStrategy;
+    } = {},
 ): Promise<Record<KeyboardMode, PreviewChange[]>> {
+    if (
+        !["merge", "replace-win", "replace-mac", "replace-both"].includes(
+            strategy,
+        )
+    ) {
+        throw new ConfigError("Unknown preview strategy.");
+    }
     const snapshot = await verifySnapshot(snapshotText);
-    const profile = parseYamlProfile(AIR75, profileText, options);
+    const document = parseDocument(profileText);
+    const profile = validateProfile(AIR75, document, options);
     const result: Record<KeyboardMode, PreviewChange[]> = { win: [], mac: [] };
     for (const mode of ["win", "mac"] as const) {
+        const replace = strategy !== "merge";
+        if (
+            replace &&
+            strategy !== "replace-both" &&
+            strategy !== `replace-${mode}`
+        )
+            continue;
+        const section = TOP_LEVEL[mode];
+        // Normalized profiles collapse absent, null and {} into {}. Only an
+        // explicit map may request replacement, even for an empty profile.
+        if (
+            replace &&
+            (!Object.hasOwn(document, section) || document[section] == null)
+        ) {
+            throw new ReplacementError(section, "missing");
+        }
+        const indices = AIR75.indicesByKeyName[mode];
         const candidates = new Map<number, PreviewChange>();
-        for (const [physicalKey, remap] of Object.entries(
-            profile[TOP_LEVEL[mode]],
-        )) {
-            const index = AIR75.indicesByKeyName[mode][physicalKey]!;
+        for (const [physicalKey, remap] of Object.entries(profile[section])) {
+            const index = indices[physicalKey]!;
             const before = snapshot[mode][index];
             if (before === undefined) {
                 throw new ConfigError(
@@ -383,6 +437,9 @@ export async function previewAir75Profile(
                 );
             }
             const after = encodeRemapWord(AIR75, remap);
+            if (replace && index === indices.fn && after !== before) {
+                throw new ReplacementError(section, "protected");
+            }
             const previous = candidates.get(index);
             if (previous && previous.after !== after) {
                 throw new ConfigError(
@@ -391,6 +448,26 @@ export async function previewAir75Profile(
             }
             if (!previous)
                 candidates.set(index, { index, physicalKey, before, after });
+        }
+        if (replace) {
+            // Fill only named, configurable slots. Never reconstruct a whole
+            // map from defaults or overwrite an explicit alias at the same index.
+            for (const [physicalKey, index] of Object.entries(indices)) {
+                if (index === indices.fn || candidates.has(index)) continue;
+                const before = snapshot[mode][index];
+                const after = AIR75.defaultKeymap[mode][index];
+                if (before === undefined || after === undefined)
+                    throw new ConfigError(
+                        `Invalid Air75 position for '${physicalKey}'.`,
+                    );
+                candidates.set(index, {
+                    index,
+                    physicalKey,
+                    before,
+                    after,
+                    fromDefault: true,
+                });
+            }
         }
         result[mode] = [...candidates.values()]
             .filter(({ before, after }) => before !== after)

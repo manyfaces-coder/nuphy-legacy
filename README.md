@@ -23,7 +23,10 @@ The web editor requires a connected target keyboard and WebHID in a secure conte
 
 - **Export snapshot** reads both modes again and checks the data in memory before requesting a download of `air75-v1.keymap.json`. It preserves all 256 words per mode, including unnamed slots. It excludes local edits, RGB and firmware.
 - **Check snapshot** checks the saved JSON, SHA-256 digest and reconstruction of both payloads locally without connecting or applying anything. A correctly framed stale or wrong-mode response can pass. The file cannot prove the keyboard’s state. Use HTTPS or localhost for Web Crypto. Keep the file unchanged. See the [format and evidence limits](docs/reports/task-04.md).
-- **Preview changes** compares a saved JSON snapshot and a YAML profile locally, with a before/after list for each mode. Save the draft to YAML first. Omitted keys keep their snapshot values; nothing is written or downloaded.
+- **Preview changes** compares a saved JSON snapshot and a YAML profile locally. Save the draft to YAML first. Nothing is applied, downloaded or sent to the keyboard.
+  - **Merge** (default) shows only assignments listed in the profile, in both modes. Omitted positions keep their snapshot values.
+  - **Replace** targets Windows, Mac or both. In the selected modes, omitted configurable keys return to the Air75 defaults and appear as **(default)** if changed. For example, omitting a remapped Caps Lock restores Caps Lock. The other mode, unnamed slots and Fn stay as in the snapshot. A conflicting Fn assignment is rejected.
+  - Each selected mode needs an explicit YAML map (`keys` for Windows, `mackeys` for Mac). An empty map such as `keys: {}` previews resetting all configurable keys in that mode. Missing or null sections cannot trigger replacement. Choosing a new file returns to Merge.
 - **Open** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. **Save** downloads the local draft.
 - **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It is a partial profile. **Revert** discards local edits.
 - **Write** and lighting **Apply** are disabled. The physical side switch selects the active keymap independently of the editor.

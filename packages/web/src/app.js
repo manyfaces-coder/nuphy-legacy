@@ -688,7 +688,21 @@ const compareWords = {
         open: "Preview changes",
         snapshot: "Keymap snapshot (.json)",
         profile: "Saved profile (.yaml or .yml)",
-        info: "Only keys listed in the profile are compared. Unlisted positions stay as in the snapshot. Nothing is applied.",
+        strategy: "Comparison",
+        merge: "Merge · both modes",
+        replaceWin: "Replace · Windows only",
+        replaceMac: "Replace · Mac only",
+        replaceBoth: "Replace · both modes",
+        info: "Only keys listed in the profile are compared. Others keep their snapshot values. Nothing is applied.",
+        replacement:
+            "Preview only. In the selected modes, omitted keys return to defaults. An empty section ({}) resets all configurable keys. Fn and unnamed slots stay unchanged.",
+        missing: (section) =>
+            `The profile needs a “${section}” map for this selection. Choose another mode or merge instead.`,
+        protected: (section) =>
+            `Cannot replace Fn in “${section}”. Check the profile.`,
+        unchanged: "Not selected · kept as in snapshot",
+        defaultValue: "default",
+        result: "Result",
         convention: "Bracket IDs",
         automatic: "Use file setting; ask if unclear",
         old: "Old Nupsi",
@@ -708,7 +722,21 @@ const compareWords = {
         open: "Предпросмотр изменений",
         snapshot: "Снимок раскладок (.json)",
         profile: "Сохранённый профиль (.yaml или .yml)",
-        info: "Сравниваются только клавиши из профиля. Остальные позиции остаются как в снимке. Настройки не применяются.",
+        strategy: "Способ сравнения",
+        merge: "Объединение · обе раскладки",
+        replaceWin: "Замена · только Windows",
+        replaceMac: "Замена · только Mac",
+        replaceBoth: "Замена · обе раскладки",
+        info: "Сравниваются только клавиши из профиля. Остальные остаются как в снимке. Настройки не применяются.",
+        replacement:
+            "Только предпросмотр. В выбранных раскладках пропущенные клавиши вернутся к значениям по умолчанию. Пустой раздел ({}) сбросит все настраиваемые клавиши. Fn и безымянные позиции не изменятся.",
+        missing: (section) =>
+            `В профиле нужен раздел «${section}» с назначениями. Выбери другую раскладку или объединение.`,
+        protected: (section) =>
+            `Нельзя заменить Fn в разделе «${section}». Проверь профиль.`,
+        unchanged: "Не выбрана · остаётся как в снимке",
+        defaultValue: "по умолчанию",
+        result: "Результат",
         convention: "Обозначения скобок",
         automatic: "Как в файле; спросить при неоднозначности",
         old: "Старый Nupsi",
@@ -806,7 +834,7 @@ function formatPreviewWord(word, mode) {
     return [...mods, formatPreviewKey(entry.key, mode)].join(" + ");
 }
 
-function renderProfilePreview(container, changes, labels) {
+function renderProfilePreview(container, changes, labels, strategy) {
     container.textContent = "";
     for (const [mode, title] of [
         ["win", labels.windows],
@@ -818,8 +846,16 @@ function renderProfilePreview(container, changes, labels) {
             }),
         );
         if (!changes[mode].length) {
+            const skipped =
+                strategy === (mode === "mac" ? "replace-win" : "replace-mac");
             container.appendChild(
-                n("p", (p) => (p.textContent = labels.empty)),
+                n(
+                    "p",
+                    (p) =>
+                        (p.textContent = skipped
+                            ? labels.unchanged
+                            : labels.empty),
+                ),
             );
             continue;
         }
@@ -829,7 +865,9 @@ function renderProfilePreview(container, changes, labels) {
         });
         const head = n("thead", () => {});
         const header = n("tr", () => {});
-        for (const title of labels.labels) {
+        const headers = [...labels.labels];
+        if (strategy !== "merge") headers[2] = labels.result;
+        for (const title of headers) {
             header.appendChild(
                 n("th", (th) => {
                     th.scope = "col";
@@ -840,13 +878,20 @@ function renderProfilePreview(container, changes, labels) {
         head.appendChild(header);
         table.appendChild(head);
         const body = n("tbody", () => {});
-        for (const { physicalKey, index, before, after } of changes[mode]) {
+        for (const {
+            physicalKey,
+            index,
+            before,
+            after,
+            fromDefault,
+        } of changes[mode]) {
             body.appendChild(
                 n("tr", (row) => {
                     for (const value of [
                         `${formatPreviewKey(physicalKey, mode)} (${index})`,
                         formatPreviewWord(before, mode),
-                        formatPreviewWord(after, mode),
+                        formatPreviewWord(after, mode) +
+                            (fromDefault ? ` (${labels.defaultValue})` : ""),
                     ]) {
                         row.appendChild(
                             n("td", (td) => (td.textContent = value)),
@@ -866,7 +911,7 @@ function openProfilePreview() {
     modal((card, close) => {
         card.classList.add("snapshot-preview");
         card.appendChild(n("h3", (h) => (h.textContent = labels.open)));
-        card.appendChild(n("p", (p) => (p.textContent = labels.info)));
+
         const results = n("div", (node) => {
             node.className = "snapshot-preview-results";
             node.setAttribute("aria-live", "polite");
@@ -895,23 +940,49 @@ function openProfilePreview() {
             );
         const snapshot = file(labels.snapshot, ".json");
         const profile = file(labels.profile, ".yml,.yaml");
-        const brackets = field(
-            labels.convention,
-            n("select", (select) => {
-                for (const [value, label] of [
-                    ["", labels.automatic],
-                    ["nupsi-legacy", labels.old],
-                    ["literal", labels.literal],
-                ]) {
-                    select.appendChild(
-                        n("option", (option) => {
-                            option.value = value;
-                            option.textContent = label;
-                        }),
-                    );
-                }
-            }),
-        );
+        const menu = (title, options) =>
+            field(
+                title,
+                n("select", (select) => {
+                    for (const [value, label] of options) {
+                        select.appendChild(
+                            n("option", (option) => {
+                                option.value = value;
+                                option.textContent = label;
+                            }),
+                        );
+                    }
+                }),
+            );
+        const brackets = menu(labels.convention, [
+            ["", labels.automatic],
+            ["nupsi-legacy", labels.old],
+            ["literal", labels.literal],
+        ]);
+        const strategy = menu(labels.strategy, [
+            ["merge", labels.merge],
+            ["replace-win", labels.replaceWin],
+            ["replace-mac", labels.replaceMac],
+            ["replace-both", labels.replaceBoth],
+        ]);
+        const explanation = n("p", (p) => {
+            p.id = "preview-policy";
+            p.setAttribute("aria-live", "polite");
+        });
+        card.appendChild(explanation);
+        strategy.setAttribute("aria-describedby", explanation.id);
+        strategy.onchange = () => {
+            reset();
+            explanation.textContent =
+                strategy.value === "merge" ? labels.info : labels.replacement;
+        };
+        // Don't carry replacement intent over to a different pair of files.
+        const startMerged = () => {
+            strategy.value = "merge";
+            strategy.onchange();
+        };
+        snapshot.onchange = profile.onchange = startMerged;
+        startMerged();
         card.appendChild(
             button(labels.compare, async () => {
                 const token = ++revision;
@@ -923,6 +994,7 @@ function openProfilePreview() {
                 }
                 results.textContent = labels.pending;
                 const choice = brackets.value || undefined;
+                const comparison = strategy.value;
                 try {
                     const [snapshotText, profileText] = await Promise.all([
                         snapshotFile.text(),
@@ -932,11 +1004,21 @@ function openProfilePreview() {
                         snapshotText,
                         profileText,
                         choice,
+                        comparison,
                     );
                     if (revision === token)
-                        renderProfilePreview(results, changes, labels);
+                        renderProfilePreview(
+                            results,
+                            changes,
+                            labels,
+                            comparison,
+                        );
                 } catch (err) {
                     if (revision !== token) return;
+                    if (err instanceof bridge.ReplacementError) {
+                        results.textContent = labels[err.reason](err.section);
+                        return;
+                    }
                     results.textContent =
                         err instanceof bridge.AmbiguousBracketsError
                             ? labels.ambiguous
