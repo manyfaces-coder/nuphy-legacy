@@ -426,6 +426,12 @@ p {
     gap: 10px;
 }
 
+.editor-reset-note {
+    color: var(--gray);
+    font-size: 13px;
+    margin: 12px 0 0;
+}
+
 .editor-key-name {
     font-weight: 800;
     font-size: 16px;

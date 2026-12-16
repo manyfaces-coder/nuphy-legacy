@@ -10,10 +10,10 @@ An unofficial, open-source configurator for legacy NuPhy keyboards. **NuPhy Lega
 
 | Status | Scope |
 |---|---|
-| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, YAML import and export, raw keymap snapshots and offline verification. The inherited interface is in English. |
+| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, per-key override removal and undo, YAML import and export, raw keymap snapshots and offline verification. The inherited interface is in English. |
 | Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. On revision `e2a8abc`, the owner reported a wired Air75 V1 connection, JSON snapshot export, and a successful offline file check. Device writes and restore on that revision were not tested. |
 | Experimental, disabled | Host RGB worked once and then failed repeatedly. Protocol encoders remain available for offline tests. |
-| Planned | Verified hardware restore and writes, individual key reset, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
+| Planned | Verified hardware restore and writes, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
 
 Air60 and Halo75 data are inherited references. The application accepts only the Air75 identity. Browser and USB identifiers alone cannot establish a hardware revision or firmware version. No wireless or newer-model support is claimed.
 
@@ -28,6 +28,7 @@ The web editor requires a connected target keyboard and WebHID in a secure conte
   - **Replace** targets Windows, Mac or both. In the selected modes, omitted configurable keys return to the Air75 defaults and appear as **(default)** if changed. For example, omitting a remapped Caps Lock restores Caps Lock. The other mode, unnamed slots and Fn stay as in the snapshot. A conflicting Fn assignment is rejected.
   - Each selected mode needs an explicit YAML map (`keys` for Windows, `mackeys` for Mac). An empty map such as `keys: {}` previews resetting all configurable keys in that mode. Missing or null sections cannot trigger replacement. Choosing a new file returns to Merge.
 - **Open** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. **Save** downloads the local draft.
+- In the editor, select a mode and key, then use **Remove remap** on the row you want to clear. If the key has two rows, its other layer is untouched. This removes the selected override from the local profile; it does not set a factory value. **Undo removal** on that same row restores it until the next draft edit, import, revert or disconnect. **Save** a fresh YAML file and compare it with a snapshot using **Merge**: the removed assignment disappears from that mode’s comparison and the slot keeps its snapshot value.
 - **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It is a partial profile. **Revert** discards local edits.
 - **Write** and lighting **Apply** are disabled. The physical side switch selects the active keymap independently of the editor.
 

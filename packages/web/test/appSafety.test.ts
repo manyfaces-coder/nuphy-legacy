@@ -580,3 +580,121 @@ it("shows replacement resets only for the chosen mode and invalidates stale comp
         expect(mock).not.toHaveBeenCalled();
     }
 });
+
+it("removes one alternate-layer assignment, previews the newly saved sparse draft, and undoes exactly that removal", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile(
+        "keys: {f5: a, backlightdown: {raw: 0}, capslock: b}\nmackeys: {f5: esc}",
+    );
+    const original = structuredClone(ui.state.config.marshall());
+    ui.select("f5");
+    const clickReset = (id: string) => {
+        const control = ui.byId(id);
+        control.onclick!.call(control, {} as PointerEvent);
+    };
+    expect(ui.byId("editor-reset-alt").getAttribute("aria-label")).toBe(
+        "Remove remap: Backlight Down",
+    );
+    clickReset("editor-reset-alt");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { f5: { key: "a" }, capslock: { key: "b" } },
+        mackeys: { f5: { key: "esc" } },
+    });
+    expect(ui.byId("editor-reset-alt").innerHTML).toBe("Undo removal");
+
+    const download = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+    try {
+        ui.click("Save");
+        const saved = await (download.mock.calls[0]![0] as Blob).text();
+        expect(parseYamlProfile(AIR75, saved)).toEqual(
+            ui.state.config.marshall(),
+        );
+        const win = [...AIR75.defaultKeymap.win];
+        const slot = AIR75.indicesByKeyName.win.backlightdown!;
+        win[slot] = 0xffffffff; // Not the factory word; an omission must keep it.
+        const snapshot = await serializeSnapshot(
+            await createSnapshot(win, AIR75.defaultKeymap.mac),
+        );
+        ui.click("Preview changes");
+        const json = ui.latest(
+            (n) => (n as HTMLInputElement).accept === ".json",
+        )!;
+        const yaml = ui.latest(
+            (n) => (n as HTMLInputElement).accept === ".yml,.yaml",
+        )!;
+        Object.assign(json, { files: [{ text: async () => snapshot }] });
+        Object.assign(yaml, { files: [{ text: async () => saved }] });
+        await ui.click("Compare files");
+        expect(ui.latest((n) => n.textContent === "Windows (2)")).toBeDefined();
+        expect(ui.latest((n) => n.textContent === "Mac (1)")).toBeDefined();
+        expect(
+            ui.latest((n) => n.textContent === `Backlight Down (${slot})`),
+        ).toBeUndefined();
+        ui.click("Close");
+    } finally {
+        download.mockRestore();
+    }
+    clickReset("editor-reset-alt");
+    expect(ui.state.config.marshall()).toEqual(original);
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.button("Write").disabled).toBe(true);
+    expect(ui.button("Write").onclick).toBeNull();
+});
+
+it("does not remove a missing or protected override and never revives stale undo after an edit or import", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {capslock: esc, fn: {raw: 42}}");
+    const initial = structuredClone(ui.state.config.marshall());
+    ui.select("q");
+    expect((ui.byId("editor-reset") as HTMLButtonElement).disabled).toBe(true);
+    ui.click("Снять переназначение"); // Even if invoked directly despite disabled.
+    expect(ui.state.config.marshall()).toEqual(initial);
+    ui.select("fn");
+    expect(
+        ui.latest(
+            (n) =>
+                n.id === "editor-reset" &&
+                n.getAttribute("aria-label")?.endsWith("Function") === true,
+        ),
+    ).toBeUndefined();
+    expect(ui.state.config.marshall()).toEqual(initial);
+
+    ui.select("capslock");
+    ui.click("Снять переназначение");
+    const oldUndo = ui.byId("editor-reset");
+    expect(oldUndo.innerHTML).toBe("Вернуть переназначение");
+    ui.capture("KeyA");
+    expect(ui.byId("editor-reset").innerHTML).toBe("Снять переназначение");
+    // Same key and session: the draft edit itself must invalidate the handle.
+    oldUndo.onclick!.call(oldUndo, {} as PointerEvent);
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { capslock: { key: "a" }, fn: { raw: 42 } },
+        mackeys: {},
+    });
+
+    ui.click("Снять переназначение");
+    const preImportUndo = ui.byId("editor-reset");
+    await ui.loadProfile("keys: {capslock: b}");
+    ui.select("capslock");
+    ui.click("Снять переназначение");
+    preImportUndo.onclick!.call(preImportUndo, {} as PointerEvent);
+    expect(ui.state.config.marshall()).toEqual({ keys: {}, mackeys: {} });
+    ui.click("Вернуть переназначение");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { capslock: { key: "b" } },
+        mackeys: {},
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});

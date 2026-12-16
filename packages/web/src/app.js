@@ -39,6 +39,7 @@ class Config {
     constructor() {
         this.winRemap = {};
         this.macRemap = {};
+        this.resetUndo = null;
     }
     getRemap(mode) {
         return Object.assign(
@@ -47,14 +48,31 @@ class Config {
         );
     }
     setRemap(mode, incoming) {
+        this.resetUndo = null;
         if (mode === "mac") {
             this.macRemap = incoming;
         } else {
             this.winRemap = incoming;
         }
-        render();
+    }
+    removeOverride(mode, id) {
+        const remaps = this.getRemap(mode);
+        if (id === "fn" || !Object.hasOwn(remaps, id)) return false;
+        const entry = structuredClone(remaps[id]);
+        delete remaps[id];
+        this.setRemap(mode, remaps);
+        this.resetUndo = { mode, id, entry };
+        return true;
+    }
+    undoRemoval(removal) {
+        if (!removal || removal !== this.resetUndo) return false;
+        const { mode, id, entry } = removal;
+        const remaps = this.getRemap(mode);
+        this.setRemap(mode, { ...remaps, [id]: entry });
+        return true;
     }
     unmarshall(config) {
+        this.resetUndo = null;
         this.winRemap = config.keys ?? {};
         this.macRemap = config.mackeys ?? {};
     }
@@ -754,11 +772,30 @@ const compareWords = {
     },
 };
 
-function previewLabels() {
-    return navigator.language?.toLowerCase().startsWith("ru")
-        ? compareWords.ru
-        : compareWords.en;
+function isRussian() {
+    return navigator.language?.toLowerCase().startsWith("ru");
 }
+
+function previewLabels() {
+    return isRussian() ? compareWords.ru : compareWords.en;
+}
+
+const resetWords = {
+    en: {
+        clear: "Remove remap",
+        undo: "Undo removal",
+        help: "Removes only this local override. Merge keeps the value from the saved snapshot.",
+        removed:
+            "Override removed. In Merge this key stays as in the snapshot.",
+    },
+    ru: {
+        clear: "Снять переназначение",
+        undo: "Вернуть переназначение",
+        help: "Удаляет только это назначение из черновика. При объединении останется значение из сохранённого снимка.",
+        removed:
+            "Назначение удалено. При объединении клавиша останется как в снимке.",
+    },
+};
 
 const previewKeyLabels = {
     none: "Unassigned",
@@ -1604,8 +1641,43 @@ function renderKeyEditor(container, key, alt) {
                     }
                 }),
             );
+            if (key.remappable && id !== "fn") {
+                row.appendChild(remapResetButton(key, id, name, alt));
+            }
         }),
     );
+}
+
+function remapResetButton(key, id, name, alt) {
+    const labels = isRussian() ? resetWords.ru : resetWords.en;
+    const mode = window.mode;
+    const session = bridge.currentSession();
+    const removal = window.config.resetUndo;
+    const canUndo = removal?.mode === mode && removal.id === id;
+    const control = button(canUndo ? labels.undo : labels.clear, () => {
+        if (
+            window.keyboardInfo === null ||
+            window.mode !== mode ||
+            window.currentKey !== key ||
+            bridge.currentSession() !== session
+        )
+            return;
+        const changed = canUndo
+            ? window.config.undoRemoval(removal)
+            : window.config.removeOverride(mode, id);
+        if (!changed) return;
+        render();
+        g(`#${control.id}`)?.focus?.();
+    });
+    control.id = alt ? "editor-reset-alt" : "editor-reset";
+    control.disabled =
+        !canUndo && !Object.hasOwn(window.config.getRemap(mode), id);
+    control.title = canUndo ? labels.removed : labels.help;
+    control.setAttribute(
+        "aria-label",
+        `${canUndo ? labels.undo : labels.clear}: ${name}`,
+    );
+    return control;
 }
 
 function renderEditor() {
@@ -1643,6 +1715,22 @@ function renderEditor() {
                     n("div", (d) => (d.className = "editor-divider")),
                 );
                 renderKeyEditor(card, key, true);
+            }
+            if (key.remappable) {
+                const labels = isRussian() ? resetWords.ru : resetWords.en;
+                const removal = window.config.resetUndo;
+                const removedHere =
+                    removal?.mode === window.mode &&
+                    (removal.id === key.id || removal.id === key.altID);
+                card.appendChild(
+                    n("p", (p) => {
+                        p.className = "editor-reset-note";
+                        p.setAttribute("aria-live", "polite");
+                        p.textContent = removedHere
+                            ? labels.removed
+                            : labels.help;
+                    }),
+                );
             }
         }),
     );
@@ -1779,6 +1867,7 @@ function updateKeymap() {
         );
     }
     window.config.setRemap(window.mode, remap);
+    render();
 }
 
 function onClickModifier(event) {
@@ -1950,6 +2039,7 @@ function main() {
     if (bridge.isSupported()) {
         navigator.hid.addEventListener("disconnect", (event) => {
             if (!bridge.disconnect(event.device)) return;
+            window.config.resetUndo = null;
             window.keyboardInfo = null;
             render();
         });
