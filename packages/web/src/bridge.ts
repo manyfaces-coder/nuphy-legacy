@@ -29,6 +29,8 @@ import {
     verifySnapshot,
     remapsFromKeymap,
     parseYamlProfile,
+    previewAir75Profile,
+    describeAir75Word,
 } from "@nuphy-legacy/core";
 import {
     WRITES_DISABLED,
@@ -38,7 +40,15 @@ import {
     keyboardFromHidDevice,
 } from "./webHidTransport.js";
 
-export { WRITES_DISABLED };
+export { WRITES_DISABLED, describeAir75Word };
+/** File-only comparison. This entry point never uses the selected device. */
+export async function compareProfileFiles(
+    snapshotText: string,
+    profileText: string,
+    air75BracketIds?: Air75BracketIds,
+) {
+    return previewAir75Profile(snapshotText, profileText, { air75BracketIds });
+}
 export {
     AmbiguousBracketsError,
     serializeAir75Profile,

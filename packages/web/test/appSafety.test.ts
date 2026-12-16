@@ -449,3 +449,59 @@ it("ignores an older bracket choice after another profile is opened", async () =
         mackeys: {},
     });
 });
+
+it("previews both modes from local files without WebHID or draft edits", async () => {
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "en-US" });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const original = ui.state.config.marshall();
+    ui.click("Preview changes");
+    const snapshot = ui.latest(
+        (node) => (node as HTMLInputElement).accept === ".json",
+    )!;
+    const profile = ui.latest(
+        (node) => (node as HTMLInputElement).accept === ".yml,.yaml",
+    )!;
+    const text = await serializeSnapshot(
+        await createSnapshot(AIR75.defaultKeymap.win, AIR75.defaultKeymap.mac),
+    );
+    Object.assign(snapshot, { files: [{ text: async () => text }] });
+    Object.assign(profile, {
+        files: [
+            {
+                text: async () =>
+                    "keys: {capslock: esc, screenshot: {key: s, modifiers: [shift, meta]}, up: {raw: 4294967295}, missioncontrol: {key: enter, modifiers: [ctrl, shift]}}\nmackeys: {screenshot: {key: s, modifiers: [shift, meta]}, f5: f5}",
+            },
+        ],
+    });
+    await ui.click("Compare files");
+    expect(
+        ui.latest((node) => node.textContent === "Windows (4)"),
+    ).toBeDefined();
+    expect(ui.latest((node) => node.textContent === "Mac (2)")).toBeDefined();
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent ===
+                "Caps Lock (" + AIR75.indicesByKeyName.win.capslock + ")",
+        ),
+    ).toBeDefined();
+    for (const value of [
+        "Caps Lock",
+        "Esc",
+        "Ctrl + Shift + Enter",
+        "F5",
+        "Backlight Down",
+        "Print Screen",
+        "Shift + Win + S",
+        "Shift + Cmd + 4",
+        "Shift + Cmd + S",
+        "0xffffffff",
+    ]) {
+        expect(ui.latest((node) => node.textContent === value)).toBeDefined();
+    }
+    expect(ui.state.config.marshall()).toEqual(original);
+    expect(ui.hid.getDevices).not.toHaveBeenCalled();
+    expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
+});

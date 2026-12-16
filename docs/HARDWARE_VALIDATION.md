@@ -1,6 +1,6 @@
 # Hardware evidence and safety
 
-**NuPhy Legacy has no hardware-verified build yet.** Tasks 03 through [05](reports/task-05.md) used simulated devices and existing fixtures. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
+**One owner-reported Air75 V1 read-only check.** Development through [Task 05](reports/task-05.md) used simulated devices and existing fixtures. On December 16, 2026, the owner reported that revision `e2a8abc` connected over wired USB, downloaded a JSON snapshot and passed the app's offline check. Test procedure: macOS, local web app in Chrome; exact OS, browser and firmware versions not recorded. No hardware writing, verification of the two modes' identities, or restoration was tested. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
 
 ## Evidence register
 

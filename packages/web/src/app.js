@@ -683,6 +683,277 @@ function pickSnapshot() {
     input.click();
 }
 
+const compareWords = {
+    en: {
+        open: "Preview changes",
+        snapshot: "Keymap snapshot (.json)",
+        profile: "Saved profile (.yaml or .yml)",
+        info: "Only keys listed in the profile are compared. Unlisted positions stay as in the snapshot. Nothing is applied.",
+        convention: "Bracket IDs",
+        automatic: "Use file setting; ask if unclear",
+        old: "Old Nupsi",
+        literal: "Literal IDs",
+        ambiguous:
+            "Choose how the profile names the physical bracket keys, then compare again.",
+        compare: "Compare files",
+        close: "Close",
+        windows: "Windows",
+        mac: "Mac",
+        empty: "No changes",
+        pending: "Checking files…",
+        failed: "Could not compare files. Check the snapshot and YAML format.",
+        labels: ["Key (slot)", "In snapshot", "In profile"],
+    },
+    ru: {
+        open: "Предпросмотр изменений",
+        snapshot: "Снимок раскладок (.json)",
+        profile: "Сохранённый профиль (.yaml или .yml)",
+        info: "Сравниваются только клавиши из профиля. Остальные позиции остаются как в снимке. Настройки не применяются.",
+        convention: "Обозначения скобок",
+        automatic: "Как в файле; спросить при неоднозначности",
+        old: "Старый Nupsi",
+        literal: "Буквальные обозначения",
+        ambiguous:
+            "Выбери, как в профиле названы физические клавиши со скобками, и повтори сравнение.",
+        compare: "Сравнить файлы",
+        close: "Закрыть",
+        windows: "Windows",
+        mac: "Mac",
+        empty: "Нет изменений",
+        pending: "Проверяю файлы…",
+        failed: "Не удалось сравнить файлы. Проверь формат снимка и YAML.",
+        labels: ["Клавиша (позиция)", "В снимке", "В профиле"],
+    },
+};
+
+function previewLabels() {
+    return navigator.language?.toLowerCase().startsWith("ru")
+        ? compareWords.ru
+        : compareWords.en;
+}
+
+const previewKeyLabels = {
+    none: "Unassigned",
+    esc: "Esc",
+    enter: "Enter",
+    capslock: "Caps Lock",
+    numlock: "Num Lock",
+    scrolllock: "Scroll Lock",
+    pausebreak: "Pause / Break",
+    sysrq: "Print Screen",
+    ins: "Insert",
+    del: "Delete",
+    pgup: "Page Up",
+    pgdn: "Page Down",
+    up: "Up Arrow",
+    down: "Down Arrow",
+    left: "Left Arrow",
+    right: "Right Arrow",
+    lbracket: "[",
+    rbracket: "]",
+    screenshot: "Screenshot",
+    missioncontrol: "Mission Control",
+    launchpad: "Launchpad",
+    brightnessdown: "Brightness Down",
+    brightnessup: "Brightness Up",
+    backlightdown: "Backlight Down",
+    backlightup: "Backlight Up",
+    backlighteffectdown: "Previous Backlight Effect",
+    backlighteffectup: "Next Backlight Effect",
+    backlightcolordown: "Previous Backlight Color",
+    backlightcolorup: "Next Backlight Color",
+    volumedown: "Volume Down",
+    volumeup: "Volume Up",
+    playpause: "Play / Pause",
+    fnspace: "Fn + Space",
+    numpad_div: "Numpad /",
+    numpad_mul: "Numpad *",
+    numpad_sub: "Numpad -",
+    numpad_add: "Numpad +",
+};
+
+function formatPreviewKey(key, mode) {
+    if (Object.hasOwn(previewKeyLabels, key)) return previewKeyLabels[key];
+    const side = /^([lr])(ctrl|shift|alt|meta)$/.exec(key);
+    if (side) {
+        const label =
+            side[2] === "meta"
+                ? mode === "mac"
+                    ? "Cmd"
+                    : "Win"
+                : modifiers[side[2]].winLabel;
+        return (side[1] === "l" ? "Left " : "Right ") + label;
+    }
+    if (/^num[0-9]$/.test(key)) return key.slice(3);
+    if (/^numpad[0-9]$/.test(key)) return "Numpad " + key.slice(6);
+    if (/^[a-z]$|^f[0-9]+$/.test(key)) return key.toUpperCase();
+    if (key.startsWith("fn_"))
+        return "Fn + " + formatPreviewKey(key.slice(3), mode);
+    return key
+        .split("_")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" ");
+}
+
+/** Format for the row's keymap, not the live editor's selected mode. */
+function formatPreviewWord(word, mode) {
+    const entry = bridge.describeAir75Word(word);
+    if (Object.hasOwn(entry, "raw")) return formatRemapEntry(entry);
+    const metaLabel = mode === "mac" ? "Cmd" : "Win";
+    const mods = (entry.modifiers ?? []).map((id) =>
+        id === "meta" ? metaLabel : (modifiers[id]?.winLabel ?? id),
+    );
+    return [...mods, formatPreviewKey(entry.key, mode)].join(" + ");
+}
+
+function renderProfilePreview(container, changes, labels) {
+    container.textContent = "";
+    for (const [mode, title] of [
+        ["win", labels.windows],
+        ["mac", labels.mac],
+    ]) {
+        container.appendChild(
+            n("h4", (h) => {
+                h.textContent = `${title} (${changes[mode].length})`;
+            }),
+        );
+        if (!changes[mode].length) {
+            container.appendChild(
+                n("p", (p) => (p.textContent = labels.empty)),
+            );
+            continue;
+        }
+        const table = n("table", (table) => {
+            table.className = "snapshot-preview-table";
+            table.setAttribute("aria-label", title);
+        });
+        const head = n("thead", () => {});
+        const header = n("tr", () => {});
+        for (const title of labels.labels) {
+            header.appendChild(
+                n("th", (th) => {
+                    th.scope = "col";
+                    th.textContent = title;
+                }),
+            );
+        }
+        head.appendChild(header);
+        table.appendChild(head);
+        const body = n("tbody", () => {});
+        for (const { physicalKey, index, before, after } of changes[mode]) {
+            body.appendChild(
+                n("tr", (row) => {
+                    for (const value of [
+                        `${formatPreviewKey(physicalKey, mode)} (${index})`,
+                        formatPreviewWord(before, mode),
+                        formatPreviewWord(after, mode),
+                    ]) {
+                        row.appendChild(
+                            n("td", (td) => (td.textContent = value)),
+                        );
+                    }
+                }),
+            );
+        }
+        table.appendChild(body);
+        container.appendChild(table);
+    }
+}
+
+function openProfilePreview() {
+    const labels = previewLabels();
+    let revision = 0;
+    modal((card, close) => {
+        card.classList.add("snapshot-preview");
+        card.appendChild(n("h3", (h) => (h.textContent = labels.open)));
+        card.appendChild(n("p", (p) => (p.textContent = labels.info)));
+        const results = n("div", (node) => {
+            node.className = "snapshot-preview-results";
+            node.setAttribute("aria-live", "polite");
+        });
+        const reset = () => {
+            revision++;
+            results.textContent = "";
+        };
+        const field = (title, control) => {
+            card.appendChild(
+                n("label", (label) => {
+                    label.className = "snapshot-preview-field";
+                    label.append(document.createTextNode(title), control);
+                }),
+            );
+            control.onchange = reset;
+            return control;
+        };
+        const file = (title, accept) =>
+            field(
+                title,
+                n("input", (input) => {
+                    input.type = "file";
+                    input.accept = accept;
+                }),
+            );
+        const snapshot = file(labels.snapshot, ".json");
+        const profile = file(labels.profile, ".yml,.yaml");
+        const brackets = field(
+            labels.convention,
+            n("select", (select) => {
+                for (const [value, label] of [
+                    ["", labels.automatic],
+                    ["nupsi-legacy", labels.old],
+                    ["literal", labels.literal],
+                ]) {
+                    select.appendChild(
+                        n("option", (option) => {
+                            option.value = value;
+                            option.textContent = label;
+                        }),
+                    );
+                }
+            }),
+        );
+        card.appendChild(
+            button(labels.compare, async () => {
+                const token = ++revision;
+                const snapshotFile = snapshot.files?.[0];
+                const profileFile = profile.files?.[0];
+                if (!snapshotFile || !profileFile) {
+                    results.textContent = `${labels.snapshot} + ${labels.profile}`;
+                    return;
+                }
+                results.textContent = labels.pending;
+                const choice = brackets.value || undefined;
+                try {
+                    const [snapshotText, profileText] = await Promise.all([
+                        snapshotFile.text(),
+                        profileFile.text(),
+                    ]);
+                    const changes = await bridge.compareProfileFiles(
+                        snapshotText,
+                        profileText,
+                        choice,
+                    );
+                    if (revision === token)
+                        renderProfilePreview(results, changes, labels);
+                } catch (err) {
+                    if (revision !== token) return;
+                    results.textContent =
+                        err instanceof bridge.AmbiguousBracketsError
+                            ? labels.ambiguous
+                            : `${labels.failed} ${err.message}`;
+                }
+            }),
+        );
+        card.appendChild(
+            button(labels.close, () => {
+                revision++;
+                close();
+            }),
+        );
+        card.appendChild(results);
+    });
+}
+
 function downloadText(filename, string, type) {
     let blob = new Blob([string], { type });
     let anchor = n("a", (e) => {
@@ -788,6 +1059,7 @@ function renderOnboarding() {
                 }),
             );
             card.appendChild(button("Check snapshot", pickSnapshot));
+            card.appendChild(button(previewLabels().open, openProfilePreview));
             if (supported) {
                 card.appendChild(
                     button(
@@ -869,6 +1141,7 @@ function renderToolbar() {
             group.appendChild(button("Export remaps", exportRemaps));
             group.appendChild(button("Export snapshot", exportSnapshot));
             group.appendChild(button("Check snapshot", pickSnapshot));
+            group.appendChild(button(previewLabels().open, openProfilePreview));
         }),
     );
 }

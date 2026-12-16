@@ -11,7 +11,7 @@ An unofficial, open-source configurator for legacy NuPhy keyboards. **NuPhy Lega
 | Status | Scope |
 |---|---|
 | Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, YAML import and export, raw keymap snapshots and offline verification. The inherited interface is in English. |
-| Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. No hardware validation of this build has taken place. |
+| Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. On revision `e2a8abc`, the owner reported a wired Air75 V1 connection, JSON snapshot export, and a successful offline file check. Device writes and restore on that revision were not tested. |
 | Experimental, disabled | Host RGB worked once and then failed repeatedly. Protocol encoders remain available for offline tests. |
 | Planned | Verified hardware restore and writes, individual key reset, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
 
@@ -23,6 +23,7 @@ The web editor requires a connected target keyboard and WebHID in a secure conte
 
 - **Export snapshot** reads both modes again and checks the data in memory before requesting a download of `air75-v1.keymap.json`. It preserves all 256 words per mode, including unnamed slots. It excludes local edits, RGB and firmware.
 - **Check snapshot** checks the saved JSON, SHA-256 digest and reconstruction of both payloads locally without connecting or applying anything. A correctly framed stale or wrong-mode response can pass. The file cannot prove the keyboard’s state. Use HTTPS or localhost for Web Crypto. Keep the file unchanged. See the [format and evidence limits](docs/reports/task-04.md).
+- **Preview changes** compares a saved JSON snapshot and a YAML profile locally, with a before/after list for each mode. Save the draft to YAML first. Omitted keys keep their snapshot values; nothing is written or downloaded.
 - **Open** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. **Save** downloads the local draft.
 - **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It is a partial profile. **Revert** discards local edits.
 - **Write** and lighting **Apply** are disabled. The physical side switch selects the active keymap independently of the editor.

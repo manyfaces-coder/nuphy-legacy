@@ -913,3 +913,23 @@ p {
     color: var(--gray);
     margin: 8px 0 0;
 }
+
+.snapshot-preview {
+    width: min(44rem, 95vw);
+    max-height: 85vh;
+    overflow: auto;
+}
+.snapshot-preview-field {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.75rem 0;
+}
+.snapshot-preview-table {
+    width: 100%;
+    text-align: left;
+    border-collapse: collapse;
+}
+.snapshot-preview-table :is(th, td) {
+    padding: 0.25rem 0.5rem;
+    overflow-wrap: anywhere;
+}

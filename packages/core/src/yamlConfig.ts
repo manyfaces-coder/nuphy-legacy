@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import YAML from "yaml";
-import { SNAPSHOT_FORMAT } from "./snapshot.js";
+import { SNAPSHOT_FORMAT, verifySnapshot } from "./snapshot.js";
 import type { RemapEntry } from "./remapDecode.js";
 import { AIR75, KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
 import { ConfigError } from "./errors.js";
@@ -344,23 +344,69 @@ export function buildKeymapsFromYaml(
                     `Invalid keyboard data: index ${index} for '${keyID}' is out of range (keymap length ${keymap.length}).`,
                 );
             }
-            if (isRaw(remap)) {
-                keymap[index] = remap.raw;
-                continue;
-            }
-
-            let code = descriptor.keycodesByKeyName[remap.key]!;
-            for (const modifierName of remap.modifiers ?? []) {
-                code =
-                    (code |
-                        descriptor.modifiersByModifierName[modifierName]!) >>>
-                    0;
-            }
-            keymap[index] = code;
+            keymap[index] = encodeRemapWord(descriptor, remap);
         }
 
         result[mode] = keymap;
     }
 
     return result;
+}
+
+/** A raw-word change at a named physical position, relative to a saved snapshot. */
+export interface PreviewChange {
+    readonly index: number;
+    readonly physicalKey: string;
+    readonly before: number;
+    readonly after: number;
+}
+
+/** Merge preview only: omitted positions are never reset to defaults. */
+export async function previewAir75Profile(
+    snapshotText: string,
+    profileText: string,
+    options: ValidateOptions = {},
+): Promise<Record<KeyboardMode, PreviewChange[]>> {
+    const snapshot = await verifySnapshot(snapshotText);
+    const profile = parseYamlProfile(AIR75, profileText, options);
+    const result: Record<KeyboardMode, PreviewChange[]> = { win: [], mac: [] };
+    for (const mode of ["win", "mac"] as const) {
+        const candidates = new Map<number, PreviewChange>();
+        for (const [physicalKey, remap] of Object.entries(
+            profile[TOP_LEVEL[mode]],
+        )) {
+            const index = AIR75.indicesByKeyName[mode][physicalKey]!;
+            const before = snapshot[mode][index];
+            if (before === undefined) {
+                throw new ConfigError(
+                    `Invalid Air75 position for '${physicalKey}'.`,
+                );
+            }
+            const after = encodeRemapWord(AIR75, remap);
+            const previous = candidates.get(index);
+            if (previous && previous.after !== after) {
+                throw new ConfigError(
+                    `Conflicting Air75 entries for position ${index} in ${mode}.`,
+                );
+            }
+            if (!previous)
+                candidates.set(index, { index, physicalKey, before, after });
+        }
+        result[mode] = [...candidates.values()]
+            .filter(({ before, after }) => before !== after)
+            .sort((a, b) => a.index - b.index);
+    }
+    return result;
+}
+
+function encodeRemapWord(
+    descriptor: KeyboardDescriptor,
+    remap: RemapEntry,
+): number {
+    if (isRaw(remap)) return remap.raw;
+    let code = descriptor.keycodesByKeyName[remap.key]!;
+    for (const modifier of remap.modifiers ?? []) {
+        code = (code | descriptor.modifiersByModifierName[modifier]!) >>> 0;
+    }
+    return code;
 }

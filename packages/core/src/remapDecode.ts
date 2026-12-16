@@ -15,7 +15,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
+import { AIR75, KeyboardDescriptor, KeyboardMode } from "./descriptors.js";
 
 /** One profile entry, in the same shape the .yml files use. */
 export type RemapEntry =
@@ -86,4 +86,22 @@ export function remapsFromKeymap(
     });
 
     return remaps;
+}
+
+/** Human-readable display only. Exact matches take precedence over modifiers. */
+export function describeAir75Word(word: number): RemapEntry {
+    const keycodes = Object.entries(AIR75.keycodesByKeyName);
+    const exact = keycodes.find(([, code]) => code === word);
+    if (exact) return { key: exact[0] };
+    const flags = Object.entries(AIR75.modifiersByModifierName);
+    const mask = flags.reduce((value, [, bit]) => value | bit, 0);
+    const base = (word & ~mask) >>> 0;
+    const named = keycodes.find(([, code]) => code === base);
+    if (!named) return { raw: word };
+    return {
+        key: named[0],
+        modifiers: flags
+            .filter(([, bit]) => (word & bit) !== 0)
+            .map(([name]) => name),
+    };
 }
