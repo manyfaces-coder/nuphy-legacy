@@ -28,7 +28,7 @@ import {
     serializeSnapshot,
     verifySnapshot,
     remapsFromKeymap,
-    parseYamlProfile,
+    parseYamlEditorProfile,
     previewAir75Profile,
     type PreviewStrategy,
     describeAir75Word,
@@ -61,6 +61,7 @@ export async function compareProfileFiles(
 export {
     AmbiguousBracketsError,
     ReplacementError,
+    ProtectedFnError,
     serializeAir75Profile,
 } from "@nuphy-legacy/core";
 
@@ -165,8 +166,8 @@ function requireKeyboard(): NuPhyKeyboard {
 export function validateConfig(
     yamlText: string,
     air75BracketIds?: Air75BracketIds,
-): YamlProfile {
-    return parseYamlProfile(requireKeyboard().descriptor, yamlText, {
+) {
+    return parseYamlEditorProfile(requireKeyboard().descriptor, yamlText, {
         air75BracketIds,
     });
 }

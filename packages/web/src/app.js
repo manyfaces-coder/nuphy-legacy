@@ -49,6 +49,7 @@ class Config {
     constructor() {
         this.winRemap = {};
         this.macRemap = {};
+        this.explicitEmpty = [];
         this.resetUndo = null;
     }
     getRemap(mode) {
@@ -81,13 +82,23 @@ class Config {
         this.setRemap(mode, { ...remaps, [id]: entry });
         return true;
     }
-    unmarshall(config) {
+    unmarshall(config, explicitEmpty = []) {
         this.resetUndo = null;
         this.winRemap = config.keys ?? {};
         this.macRemap = config.mackeys ?? {};
+        this.explicitEmpty = explicitEmpty;
     }
     marshall() {
         return { keys: this.winRemap, mackeys: this.macRemap };
+    }
+    profileForSave() {
+        return Object.fromEntries(
+            Object.entries(this.marshall()).filter(
+                ([section, entries]) =>
+                    Object.keys(entries).length > 0 ||
+                    this.explicitEmpty.includes(section),
+            ),
+        );
     }
 }
 
@@ -702,7 +713,10 @@ function disabledWriteButton(en, ru = en) {
 }
 
 function revertChanges() {
-    if (computeDiff().length === 0) {
+    if (
+        computeDiff().length === 0 &&
+        window.config.explicitEmpty.length === 0
+    ) {
         return;
     }
     window.config.unmarshall(structuredClone(window.deviceState));
@@ -771,8 +785,11 @@ function isCurrentProfileOpen(token, revision) {
 function loadProfile(value, token, revision, bracketIds) {
     if (!isCurrentProfileOpen(token, revision)) return;
     try {
-        const profile = bridge.validateConfig(value, bracketIds);
-        window.config.unmarshall(profile);
+        const { profile, explicitEmpty } = bridge.validateConfig(
+            value,
+            bracketIds,
+        );
+        window.config.unmarshall(profile, explicitEmpty);
         window.currentKey = null;
         render();
         toast(copy.loaded, "success");
@@ -885,13 +902,13 @@ const compareWords = {
         replaceWin: "Replace · Windows only",
         replaceMac: "Replace · Mac only",
         replaceBoth: "Replace · both modes",
-        info: "Only keys listed in the profile are compared. Others keep their snapshot values. Nothing is applied.",
+        info: "Only keys listed in the profile are compared. Others keep their snapshot values. Fn is protected. Nothing is applied.",
         replacement:
             "Preview only. In the selected modes, omitted keys return to defaults. An empty section ({}) resets all configurable keys. Fn and unnamed slots stay unchanged.",
         missing: (section) =>
             `The profile needs a “${section}” map for this selection. Choose another mode or merge instead.`,
         protected: (section) =>
-            `Cannot replace Fn in “${section}”. Check the profile.`,
+            `Fn is protected in “${section}” and cannot be changed. Check the profile.`,
         unchanged: "Not selected · kept as in snapshot",
         defaultValue: "default",
         result: "Result",
@@ -919,13 +936,13 @@ const compareWords = {
         replaceWin: "Замена · только Windows",
         replaceMac: "Замена · только Mac",
         replaceBoth: "Замена · обе раскладки",
-        info: "Сравниваются только клавиши из профиля. Остальные остаются как в снимке. Настройки не применяются.",
+        info: "Сравниваются только клавиши из профиля. Остальные остаются как в снимке. Клавиша Fn защищена. Настройки не применяются.",
         replacement:
             "Только предпросмотр. В выбранных раскладках пропущенные клавиши вернутся к значениям по умолчанию. Пустой раздел ({}) сбросит все настраиваемые клавиши. Fn и безымянные позиции не изменятся.",
         missing: (section) =>
             `В профиле нужен раздел «${section}» с назначениями. Выбери другую раскладку или объединение.`,
         protected: (section) =>
-            `Нельзя заменить Fn в разделе «${section}». Проверь профиль.`,
+            `Клавиша Fn в разделе «${section}» защищена, её нельзя изменить. Проверь профиль.`,
         unchanged: "Не выбрана · остаётся как в снимке",
         defaultValue: "по умолчанию",
         result: "Результат",
@@ -1228,6 +1245,10 @@ function openProfilePreview() {
                         );
                 } catch (err) {
                     if (revision !== token) return;
+                    if (err instanceof bridge.ProtectedFnError) {
+                        results.textContent = labels.protected(err.section);
+                        return;
+                    }
                     if (err instanceof bridge.ReplacementError) {
                         results.textContent = labels[err.reason](err.section);
                         return;
@@ -1438,7 +1459,7 @@ function downloadText(filename, string, type) {
 
 function saveConfigFile() {
     try {
-        downloadYaml("nuphy-legacy.yml", window.config.marshall());
+        downloadYaml("nuphy-legacy.yml", window.config.profileForSave());
         toast(copy.saved, "success");
     } catch {
         showErrorPanel(copy.saveFailed, copy.downloadProblem);
@@ -1850,6 +1871,7 @@ function openPresetsPanel() {
 function applyPreset(group, optionID) {
     window.config.unmarshall(
         applyOption(window.config.marshall(), group, optionID),
+        window.config.explicitEmpty,
     );
     // The editor below may be showing a key this preset just rewrote.
     window.currentKey = null;
@@ -2402,7 +2424,8 @@ function renderActionBar() {
                 "Отменить правки",
                 revertChanges,
             );
-            revert.disabled = count === 0;
+            revert.disabled =
+                count === 0 && window.config.explicitEmpty.length === 0;
             group.appendChild(revert);
             group.appendChild(disabledWriteButton("Write", "Запись"));
         }),

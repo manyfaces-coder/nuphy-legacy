@@ -26,6 +26,8 @@ const TOP_LEVEL = {
     mac: "mackeys",
 } as const;
 
+type ProfileSection = (typeof TOP_LEVEL)[KeyboardMode];
+
 export interface YamlProfile {
     keys: Record<string, RemapEntry>;
     mackeys: Record<string, RemapEntry>;
@@ -294,6 +296,23 @@ export function parseYamlProfile(
     return validateProfile(descriptor, parseDocument(yamlString), options);
 }
 
+/** Editor-only metadata: null and omitted sections never authorize an empty map. */
+export function parseYamlEditorProfile(
+    descriptor: KeyboardDescriptor,
+    yamlString: string,
+    options: ValidateOptions = {},
+): { profile: YamlProfile; explicitEmpty: ProfileSection[] } {
+    const document = parseDocument(yamlString);
+    const profile = validateProfile(descriptor, document, options);
+    const explicitEmpty = Object.values(TOP_LEVEL).filter(
+        (section) =>
+            Object.hasOwn(document, section) &&
+            document[section] != null &&
+            Object.keys(profile[section]).length === 0,
+    );
+    return { profile, explicitEmpty };
+}
+
 function validateProfile(
     descriptor: KeyboardDescriptor,
     config: Record<string, unknown>,
@@ -311,12 +330,19 @@ function validateProfile(
 }
 
 /** Both local drafts and decoded device remaps use literal physical IDs. */
-export function serializeAir75Profile({ keys, mackeys }: YamlProfile): string {
+export function serializeAir75Profile({
+    keys,
+    mackeys,
+}: Partial<YamlProfile>): string {
     const marker =
-        hasBrackets(keys) || hasBrackets(mackeys)
+        (keys && hasBrackets(keys)) || (mackeys && hasBrackets(mackeys))
             ? { air75BracketIds: "literal" }
             : {};
-    return YAML.stringify({ ...marker, keys, mackeys });
+    return YAML.stringify({
+        ...marker,
+        ...(keys ? { keys } : {}),
+        ...(mackeys ? { mackeys } : {}),
+    });
 }
 
 /**
@@ -387,6 +413,13 @@ export class ReplacementError extends ConfigError {
     }
 }
 
+export class ProtectedFnError extends ConfigError {
+    override name = "ProtectedFnError";
+    constructor(readonly section: ProfileSection) {
+        super(`The protected Fn slot in '${section}' cannot be changed.`);
+    }
+}
+
 /** Offline comparison only. Replacement always names its target modes. */
 export async function previewAir75Profile(
     snapshotText: string,
@@ -437,8 +470,10 @@ export async function previewAir75Profile(
                 );
             }
             const after = encodeRemapWord(AIR75, remap);
-            if (replace && index === indices.fn && after !== before) {
-                throw new ReplacementError(section, "protected");
+            if (index === indices.fn && after !== before) {
+                throw replace
+                    ? new ReplacementError(section, "protected")
+                    : new ProtectedFnError(section);
             }
             const previous = candidates.get(index);
             if (previous && previous.after !== after) {

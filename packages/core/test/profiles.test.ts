@@ -6,6 +6,7 @@ import {
     AmbiguousBracketsError,
     ConfigError,
     buildKeymapsFromYaml,
+    parseYamlEditorProfile,
     parseYamlProfile,
     remapsFromKeymap,
     serializeAir75Profile,
@@ -94,6 +95,31 @@ describe("YAML dictionary boundaries", () => {
 });
 
 describe("Air75 profile compatibility", () => {
+    it("detects an explicit empty map separately from null, omissions and migration", () => {
+        expect(parseYamlEditorProfile(AIR75, "")).toEqual({
+            profile: { keys: {}, mackeys: {} },
+            explicitEmpty: [],
+        });
+        expect(
+            parseYamlEditorProfile(AIR75, "keys: null\nmackeys: {}"),
+        ).toEqual({
+            profile: { keys: {}, mackeys: {} },
+            explicitEmpty: ["mackeys"],
+        });
+        expect(
+            parseYamlEditorProfile(AIR75, "keys: {rbracket: {raw: 0}}", {
+                air75BracketIds: "nupsi-legacy",
+            }),
+        ).toEqual({
+            profile: { keys: { lbracket: { raw: 0 } }, mackeys: {} },
+            explicitEmpty: [],
+        });
+        expect(serializeAir75Profile({ mackeys: {} }).trim()).toBe(
+            "mackeys: {}",
+        );
+        expect(serializeAir75Profile({}).trim()).toBe("{}");
+    });
+
     it.each([
         "keys: {lbracket: esc}",
         "mackeys: {rbracket: {raw: 0}}",

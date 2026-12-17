@@ -2031,3 +2031,174 @@ it("provides Russian descriptions for every stable preset group and option ID", 
     }
     expect(options).toBe(31);
 });
+
+it.each(["keys: null", "mackeys: null", "", "{}"])(
+    "does not turn null or omitted YAML sections into an empty replacement map (%s)",
+    async (original) => {
+        vi.useFakeTimers();
+        const ui = setup();
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click("Connect keyboard");
+        await ui.loadProfile(original);
+        const download = vi
+            .spyOn(URL, "createObjectURL")
+            .mockReturnValue("blob:test");
+        try {
+            const save = async () => {
+                ui.click("Save");
+                return (
+                    await (download.mock.lastCall![0] as Blob).text()
+                ).trim();
+            };
+            expect(await save()).toBe("{}");
+            ui.select("capslock");
+            ui.capture("Escape");
+            const edited = await save();
+            expect(edited).toContain("keys:");
+            expect(edited).toContain("capslock:");
+            expect(edited).not.toContain("mackeys:");
+            ui.select("editor-reset");
+            expect(await save()).toBe("{}");
+            ui.select("editor-reset");
+            expect(await save()).toBe(edited);
+            const oneMode = await save();
+            await ui.loadProfile(oneMode);
+            expect(await save()).toBe(edited);
+            ui.select("capslock");
+            ui.select("editor-reset");
+            expect(await save()).toBe("{}");
+        } finally {
+            download.mockRestore();
+        }
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(2);
+    },
+);
+
+it("preserves an imported empty mode through Save, reopen, presets and removing the last assignment", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: null\nmackeys: {}");
+    const download = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+    try {
+        const save = async () => {
+            ui.click("Save");
+            return (await (download.mock.lastCall![0] as Blob).text()).trim();
+        };
+        const empty = await save();
+        expect(empty).toBe("mackeys: {}");
+        await ui.loadProfile(empty);
+        ui.click("Presets");
+        const noChange = ui.latest(
+            (node) =>
+                node.getAttribute("data-preset-option") === "f-keys-first",
+        )!;
+        noChange.onclick!.call(noChange, {} as PointerEvent);
+        ui.click("Close");
+        expect(await save()).toBe(empty);
+        ui.click("Mac");
+        ui.select("capslock");
+        ui.capture("Escape");
+        expect(await save()).toContain("capslock:");
+        ui.select("editor-reset");
+        expect(await save()).toBe(empty);
+        ui.select("editor-reset");
+        expect(await save()).toContain("capslock:");
+        ui.click("Revert");
+        // Use the actual initial maps again, not stale import metadata.
+        expect(await save()).not.toContain("mackeys: {}");
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    } finally {
+        download.mockRestore();
+    }
+});
+
+it.each(["en", "ru"])(
+    "reports protected Fn in Merge without an applicable diff or any HID access (%s)",
+    async (locale) => {
+        const ui = setup();
+        vi.stubGlobal("navigator", { language: locale, hid: ui.hid });
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        const ru = locale === "ru";
+        ui.click(ru ? "Предпросмотр изменений" : "Preview changes");
+        const json = ui.latest(
+            (node) => (node as HTMLInputElement).accept === ".json",
+        )!;
+        const yaml = ui.latest(
+            (node) => (node as HTMLInputElement).accept === ".yml,.yaml",
+        )!;
+        const snapshot = await serializeSnapshot(
+            await createSnapshot(
+                AIR75.defaultKeymap.win,
+                AIR75.defaultKeymap.mac,
+            ),
+        );
+        Object.assign(json, { files: [{ text: async () => snapshot }] });
+        Object.assign(yaml, {
+            files: [{ text: async () => "keys: {fn: esc, capslock: a}" }],
+        });
+        await ui.click(ru ? "Сравнить файлы" : "Compare files");
+        expect(
+            ui.latest((n) => n.className === "snapshot-preview-results")
+                ?.textContent,
+        ).toContain(ru ? "Fn в разделе «keys» защищена" : "Fn is protected");
+        expect(
+            ui.latest((n) => n.textContent === "Windows (2)"),
+        ).toBeUndefined();
+        expect(
+            ui.latest((n) => n.textContent === "Windows (1)"),
+        ).toBeUndefined();
+        expect(ui.hid.requestDevice).not.toHaveBeenCalled();
+        expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
+    },
+);
+
+it("keeps the fresh device draft separate from two-section remap exports", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const macReport = new Uint8Array(1032);
+    macReport[0] = 6;
+    macReport.set(serializeKeymapWords(AIR75.defaultKeymap.mac), 8);
+    const mac = new DataView(macReport.buffer);
+    for (let i = 0; i < 2; i++) {
+        ui.a.receiveFeatureReport
+            .mockResolvedValueOnce(ui.response)
+            .mockResolvedValueOnce(mac);
+    }
+    await ui.click("Connect keyboard");
+    const download = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+    try {
+        ui.click("Save");
+        await ui.loadProfile("mackeys: {}");
+        expect(ui.button("Revert").disabled).toBe(false);
+        expect(
+            ui.latest((node) => node.className === "sync-status")?.textContent,
+        ).toBe("Read-only · YAML exports may be incomplete");
+        ui.click("Revert");
+        expect(ui.button("Revert").disabled).toBe(true);
+        ui.click("Save");
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        await ui.click("Export remaps");
+        const [initial, reverted, exported] = await Promise.all(
+            download.mock.calls.map(([blob]) => (blob as Blob).text()),
+        );
+        expect(initial?.trim()).toBe("{}");
+        expect(reverted).toBe(initial);
+        expect(exported?.trim()).toBe("keys: {}\nmackeys: {}");
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(4);
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(4);
+    } finally {
+        download.mockRestore();
+    }
+});

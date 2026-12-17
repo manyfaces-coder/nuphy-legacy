@@ -5,6 +5,8 @@ import {
     AmbiguousBracketsError,
     createSnapshot,
     describeAir75Word,
+    ProtectedFnError,
+    verifySnapshot,
     previewAir75Profile,
     serializeSnapshot,
 } from "../src/index.js";
@@ -85,6 +87,40 @@ describe("offline Air75 profile comparison", () => {
             air75BracketIds: "nupsi-legacy",
         });
         expect(win).toMatchObject([{ physicalKey: "lbracket", index: 68 }]);
+    });
+
+    it("rejects changed Fn in merge but accepts the original raw word and keeps other bits exact", async () => {
+        const win = [...AIR75.defaultKeymap.win];
+        const mac = [...AIR75.defaultKeymap.mac];
+        const winFn = AIR75.indicesByKeyName.win.fn!;
+        const macFn = AIR75.indicesByKeyName.mac.fn!;
+        win[winFn] = 0xfedcba98;
+        mac[macFn] = 0;
+        const text = await serializeSnapshot(await createSnapshot(win, mac));
+        for (const [profile, section] of [
+            ["keys: {fn: esc}", "keys"],
+            ["keys: {fn: {raw: 0}}", "keys"],
+            ["mackeys: {fn: {raw: 1}}", "mackeys"],
+        ]) {
+            const comparison = previewAir75Profile(text, profile);
+            await expect(comparison).rejects.toBeInstanceOf(ProtectedFnError);
+            await expect(comparison).rejects.toMatchObject({ section });
+        }
+        const profile =
+            "keys: {fn: {raw: 4275878552}, capslock: esc}\nmackeys: {fn: {raw: 0}}";
+        const changes = await previewAir75Profile(text, profile);
+        expect(changes.win).toMatchObject([{ physicalKey: "capslock" }]);
+        expect(changes.mac).toEqual([]);
+        expect(
+            await previewAir75Profile(
+                text,
+                "keys: {fn: {raw: 4275878552}}\nmackeys: {fn: a}",
+                { strategy: "replace-win" },
+            ),
+        ).toEqual({ win: [], mac: [] });
+        const snapshot = await verifySnapshot(text);
+        expect(snapshot.win).toEqual(win);
+        expect(snapshot.mac).toEqual(mac);
     });
 
     it("uses names for known words and lossless hex for unknown words", () => {
