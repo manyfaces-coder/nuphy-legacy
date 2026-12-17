@@ -105,13 +105,14 @@ class Config {
 window.mode = "win";
 window.keyboardInfo = null;
 window.currentKey = null;
-window.lastKey = null;
-window.clickCount = 0;
-window.unsafe = false;
 window.config = new Config();
 // Named entries from the initial read, used to compare local edits.
 window.deviceState = { keys: {}, mackeys: {} };
 const keyTabStop = { win: null, mac: null };
+
+function canEditKey(key) {
+    return key?.remappable && key.id !== "fn" && key.id !== "__spacer";
+}
 
 function modifierLabel(modifierID) {
     let modifier = modifiers[modifierID];
@@ -347,7 +348,12 @@ let dismissKeycodePicker;
 function openKeycodePicker(alt) {
     const selectorId = alt ? "#keycode-selector-alt" : "#keycode-selector";
     const selector = g(selectorId);
-    if (!selector || !window.currentKey || window.keyboardInfo === null) return;
+    if (
+        !selector ||
+        !canEditKey(window.currentKey) ||
+        window.keyboardInfo === null
+    )
+        return;
     if (dismissKeycodePicker) return;
     window.captureCleanup?.();
 
@@ -574,6 +580,7 @@ function openKeycodePicker(alt) {
 }
 
 function startKeyCapture(alt, captureButton) {
+    if (!canEditKey(window.currentKey) || window.keyboardInfo === null) return;
     if (window.captureCleanup) {
         window.captureCleanup();
     }
@@ -589,6 +596,7 @@ function startKeyCapture(alt, captureButton) {
         window.captureCleanup = null;
     };
     let handler = (ev) => {
+        if (window.captureCleanup !== cleanup) return;
         ev.preventDefault();
         ev.stopPropagation();
         cleanup();
@@ -2065,9 +2073,8 @@ function renderKeyboard() {
                 let currentColumn = 1;
                 for (let key of row) {
                     const spacer = key.id === "__spacer";
-                    // Protected Fn keeps its existing pointer behavior, but
-                    // never becomes a keyboard stop or activation shortcut.
-                    const editable = key.remappable && !spacer;
+                    // Clicking protected Fn only opens a read-only explanation.
+                    const editable = canEditKey(key);
                     e.appendChild(
                         n(editable ? "button" : "div", (e) => {
                             e.id = key.id;
@@ -2336,7 +2343,6 @@ function renderEditor() {
     let container = g(".editor-container");
     container.innerHTML = "";
     let key = window.currentKey;
-    let remappable = (key && key.remappable) || window.unsafe;
 
     if (!key) {
         container.appendChild(
@@ -2351,15 +2357,23 @@ function renderEditor() {
         );
         return;
     }
-    if (!remappable) {
+    if (!canEditKey(key)) {
         container.appendChild(
             n("div", (e) => {
                 e.className = "editor-hint card";
-                localizedText(
-                    e,
-                    `The ${key.name} key cannot be remapped.`,
-                    `Клавишу ${key.name} нельзя переназначить.`,
-                );
+                if (key.id === "fn") {
+                    localizedText(
+                        e,
+                        "Fn is protected and cannot be edited. An existing Fn value is preserved when you save the profile.",
+                        "Клавиша Fn защищена. Её нельзя изменить. Если в профиле уже есть значение Fn, оно сохранится в YAML.",
+                    );
+                } else {
+                    localizedText(
+                        e,
+                        `The ${key.name} key cannot be remapped.`,
+                        `Клавишу ${key.name} нельзя переназначить.`,
+                    );
+                }
             }),
         );
         return;
@@ -2518,8 +2532,9 @@ function readEditorInto(
 }
 
 function updateKeymap(onlyAlternate) {
+    const key = window.currentKey;
+    if (!canEditKey(key) || window.keyboardInfo === null) return;
     let remap = window.config.getRemap(window.mode);
-    let key = window.currentKey;
 
     if (onlyAlternate !== true) {
         readEditorInto(
@@ -2551,44 +2566,18 @@ function onClickModifier(event) {
 }
 
 function onClickKey(event) {
-    window.lastKey = window.currentKey;
     const control = event.currentTarget;
     window.currentKey = JSON.parse(control.getAttribute("data"));
-    const editable = window.currentKey.remappable;
+    const editable = canEditKey(window.currentKey);
     const refocus =
         editable && (document.activeElement === control || event.detail === 0);
     const scrollLeft = g(".keyboard-container").scrollLeft;
     if (editable) keyTabStop[window.mode] = window.currentKey.id;
-    if (window.lastKey && window.lastKey.id == window.currentKey.id) {
-        window.clickCount += 1;
-    } else {
-        window.clickCount = 1;
-    }
-    if (!window.currentKey.remappable) {
-        let remap = window.config.getRemap(window.mode);
-        if (remap[window.currentKey.id]) {
-            safetyOff(true);
-        } else if (window.clickCount == 5) {
-            safetyOff();
-        }
-    }
     render();
     if (refocus) {
         g(".keyboard-container").scrollLeft = scrollLeft;
         g(`#${window.currentKey.id}`)?.focus({ preventScroll: true });
     }
-}
-
-function safetyOff(silent = false) {
-    if (!silent) {
-        toast(
-            "Advanced remapping enabled. If you remap Fn, this changes even your factory-reset shortcut — be careful!",
-            "warning",
-            8000,
-        );
-    }
-    window.unsafe = true;
-    render();
 }
 
 // --- keyboard test area -------------------------------------------------

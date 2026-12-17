@@ -1539,8 +1539,7 @@ it("skips protected Fn and leaves modified arrows alone", async () => {
     expect(ui.doc.activeElement).toBe(ui.byId("right"));
     pressKeycap(ui, "right", "Home");
     expect(ui.doc.activeElement).toBe(ui.byId("lctrl"));
-    const state = ui.state as typeof ui.state & { unsafe: boolean };
-    expect(state.unsafe).toBe(false);
+    expect(ui.byId("fn").className).not.toContain("selected");
 });
 
 it("announces remaps without rebuilding on switch and leaves navigational arrows to active capture", async () => {
@@ -2202,3 +2201,55 @@ it("keeps the fresh device draft separate from two-section remap exports", async
         download.mockRestore();
     }
 });
+
+it.each([
+    ["en", "", "Fn is protected", "Save"],
+    [
+        "ru",
+        "keys: {fn: {raw: 0}}\nmackeys: {fn: {raw: 4294967295}}",
+        "Клавиша Fn защищена",
+        "Сохранить",
+    ],
+])(
+    "keeps Fn read-only in both modes despite repeated clicks or imported raw values (%s)",
+    async (locale, profile, hint, saveLabel) => {
+        vi.useFakeTimers();
+        const ui = setup();
+        vi.stubGlobal("navigator", { language: locale, hid: ui.hid });
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click(
+            locale === "ru" ? "Подключить клавиатуру" : "Connect keyboard",
+        );
+        await ui.loadProfile(profile);
+        const draft = parseYamlProfile(AIR75, profile);
+        for (const mode of ["Windows", "Mac"]) {
+            ui.click(mode);
+            for (let i = 0; i < 7; i++) ui.select("fn");
+            expect(
+                ui.latest((node) => node.className === "editor-hint card")
+                    ?.textContent,
+            ).toContain(hint);
+            expect(ui.byId("fn").className).toContain("selected");
+            expect(ui.byId("keycode-selector")).toBeUndefined();
+            expect(ui.byId("editor-reset")).toBeUndefined();
+            expect(ui.button("⌨")).toBeUndefined();
+            expect(ui.state.config.marshall()).toEqual(draft);
+        }
+        const download = vi
+            .spyOn(URL, "createObjectURL")
+            .mockReturnValue("blob:test");
+        try {
+            ui.click(saveLabel);
+            const text = await (download.mock.lastCall![0] as Blob).text();
+            expect(parseYamlProfile(AIR75, text)).toEqual(draft);
+        } finally {
+            download.mockRestore();
+        }
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(2);
+        expect(ui.button(locale === "ru" ? "Запись" : "Write").disabled).toBe(
+            true,
+        );
+    },
+);

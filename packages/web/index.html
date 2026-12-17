@@ -8,10 +8,29 @@
             name="description"
             content="NuPhy Legacy is an unofficial open-source keyboard configurator. This read-only preview targets the wired Air75 V1."
         />
+        <style>
+            body > .app {
+                min-height: calc(100vh - 3rem);
+            }
+            .preview-notices-link {
+                min-height: 3rem;
+                padding: 0.7rem 1.25rem;
+                text-align: center;
+            }
+            .preview-notices-link a {
+                color: var(--mint, #55d4b9);
+            }
+        </style>
     </head>
 
     <body>
         <div class="app"></div>
+        <footer class="preview-notices-link">
+            <a href="./preview-notices.html"
+                >Source and notices /
+                <span lang="ru">Исходники и лицензии</span></a
+            >
+        </footer>
         <script type="module" src="/src/app.js"></script>
     </body>
 </html>
