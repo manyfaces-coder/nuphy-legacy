@@ -698,3 +698,449 @@ it("does not remove a missing or protected override and never revives stale undo
     });
     expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
 });
+
+const getReadReport = (ui: ReturnType<typeof setup>) =>
+    ui.latest(
+        (node) =>
+            node.tagName === "textarea" &&
+            [
+                "Sanitized read diagnostic report",
+                "Обезличенный отчёт диагностики чтения",
+            ].includes(node.getAttribute("aria-label") ?? ""),
+    ) as HTMLTextAreaElement | undefined;
+
+it("explicitly reads both request orders and copies only sanitized equality classes", async () => {
+    const ui = setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+        language: "ru-RU",
+        hid: ui.hid,
+        clipboard: { writeText },
+    });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
+    expect(ui.button("Диагностика чтения")).toBeUndefined();
+    await ui.click("Connect keyboard");
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    ui.click("Диагностика чтения");
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    const windows = new DataView(ui.response.buffer.slice(0));
+    const mac = new DataView(ui.response.buffer.slice(0));
+    // Unequal only in the last payload word. Header values are deliberately
+    // unrelated to the request byte; only equality information may survive.
+    windows.setUint8(2, 187);
+    mac.setUint8(2, 238);
+    mac.setUint32(1028, 0xdeadbeef, true);
+    for (const value of [windows, mac, mac, windows])
+        ui.a.receiveFeatureReport.mockResolvedValueOnce(value);
+    await ui.click("Запустить 4 чтения");
+    const report = getReadReport(ui)!;
+    expect(JSON.parse(report.value)).toEqual({
+        format: "air75-read-diagnostics-v1",
+        requestOrder: ["win", "mac", "mac", "win"],
+        modeIdentity: "unverified",
+        freshness: "unverified",
+        completed: 4,
+        frame: "valid",
+        payloadGroups: "ABBA",
+        headerGroups: "ABBA",
+        varyingHeaderOffsets: [2],
+    });
+    expect(report.readOnly).toBe(true);
+    expect(report.value).not.toMatch(/187|238|3735928559|deadbeef|sha256/);
+    expect(writeText).not.toHaveBeenCalled();
+    await ui.click("Скопировать отчёт");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(report.value);
+    expect(ui.hid.getDevices).not.toHaveBeenCalled();
+    expect(ui.hid.requestDevice).toHaveBeenCalledOnce();
+    expect(ui.a.open).toHaveBeenCalledTimes(6);
+    expect(ui.a.close).toHaveBeenCalledTimes(6);
+    expect(
+        ui.a.sendFeatureReport.mock.calls
+            .slice(2)
+            .map(([id, bytes]) => [id, ...bytes]),
+    ).toEqual([
+        [5, 0x84, 0xd8, 0, 0, 0],
+        [5, 0x84, 0xd4, 0, 0, 0],
+        [5, 0x84, 0xd4, 0, 0, 0],
+        [5, 0x84, 0xd8, 0, 0, 0],
+    ]);
+    expect(ui.a.receiveFeatureReport.mock.calls.slice(2)).toEqual([
+        [6],
+        [6],
+        [6],
+        [6],
+    ]);
+    expect(ui.button("Write").onclick).toBeNull();
+});
+
+it("labels equal responses as unverified and does not start diagnostics twice", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    ui.click("Read diagnostics");
+    const pending = ui.click("Run four reads");
+    await ui.click("Run four reads");
+    await pending;
+    expect(JSON.parse(getReadReport(ui)!.value)).toMatchObject({
+        payloadGroups: "AAAA",
+        headerGroups: "AAAA",
+        modeIdentity: "unverified",
+        freshness: "unverified",
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(6);
+});
+
+it.each(["invalid-frame", "read-failed", "session-ended"])(
+    "stops diagnostics without leaking private output on %s",
+    async (error) => {
+        const ui = setup();
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click("Connect keyboard");
+        ui.click("Read diagnostics");
+        ui.a.receiveFeatureReport.mockResolvedValueOnce(ui.response);
+        ui.a.receiveFeatureReport.mockImplementationOnce(async () => {
+            if (error === "read-failed")
+                throw new Error("PRIVATE serial 239922 and /path/to/input");
+            if (error === "session-ended") {
+                // Stale eligible metadata without a browser disconnect event.
+                ui.a.productName = "PRIVATE different model";
+                return ui.response;
+            }
+            return new DataView(new ArrayBuffer(16));
+        });
+        await ui.click("Run four reads");
+        const report = getReadReport(ui)!.value;
+        expect(JSON.parse(report)).toEqual({
+            format: "air75-read-diagnostics-v1",
+            requestOrder: ["win", "mac", "mac", "win"],
+            modeIdentity: "unverified",
+            freshness: "unverified",
+            completed: 1,
+            error,
+        });
+        expect(report).not.toMatch(/PRIVATE|239922|path|payloadGroups/);
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(4);
+        expect(ui.a.close).toHaveBeenCalledTimes(4);
+    },
+);
+
+it("shares the read lock and cancels future requests when the diagnostics dialog is dismissed", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const bridge = await import("../src/bridge.js");
+    await ui.click("Connect keyboard");
+    ui.click("Read diagnostics");
+    let finish!: () => void;
+    ui.a.sendFeatureReport.mockImplementationOnce(
+        () =>
+            new Promise<void>((resolve) => {
+                finish = resolve;
+            }),
+    );
+    const pending = ui.click("Run four reads");
+    await vi.waitFor(() =>
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(3),
+    );
+    await expect(bridge.exportSnapshot()).rejects.toThrow(
+        /already in progress/,
+    );
+    expect(
+        await bridge.diagnoseReads(new AbortController().signal),
+    ).toMatchObject({ error: "busy", completed: 0 });
+    ui.click("Close");
+    finish();
+    await pending;
+    expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(3);
+    expect(ui.a.close).toHaveBeenCalledTimes(3);
+    expect(getReadReport(ui)).toBeUndefined();
+});
+
+it("discards an in-flight diagnostic result on a real session transition in the fake adapter", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    ui.click("Read diagnostics");
+    let finish!: (value: DataView) => void;
+    ui.a.receiveFeatureReport.mockImplementationOnce(
+        () =>
+            new Promise<DataView>((resolve) => {
+                finish = resolve;
+            }),
+    );
+    const pending = ui.click("Run four reads");
+    await vi.waitFor(() =>
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(3),
+    );
+    ui.disconnect();
+    await ui.click("Connect keyboard");
+    finish(ui.response);
+    await pending;
+    expect(JSON.parse(getReadReport(ui)!.value)).toMatchObject({
+        error: "session-ended",
+        completed: 0,
+        freshness: "unverified",
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(3);
+    expect(ui.b.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])(
+    "runs exactly four approved reads in the explicitly picked order (Mac first: %s)",
+    async (macFirst) => {
+        const ui = setup();
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click("Connect keyboard");
+        ui.click("Read diagnostics");
+        const startMac = ui.byId(
+            "read-diagnostic-start-mac",
+        ) as HTMLInputElement;
+        expect(startMac.checked).toBe(false);
+        startMac.checked = macFirst;
+        startMac.onchange!.call(startMac, {} as Event);
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        const requestOrder = macFirst
+            ? ["mac", "win", "win", "mac"]
+            : ["win", "mac", "mac", "win"];
+        expect(
+            ui.latest(
+                (n) =>
+                    n.textContent ===
+                    (macFirst
+                        ? "Request order: Mac → Windows → Windows → Mac"
+                        : "Request order: Windows → Mac → Mac → Windows"),
+            ),
+        ).toBeDefined();
+
+        const windows = new DataView(ui.response.buffer.slice(0));
+        const mac = new DataView(ui.response.buffer.slice(0));
+        mac.setUint8(2, 243); // Never expose this header byte.
+        mac.setUint32(1028, 0xdeadbeef, true);
+        for (const mode of requestOrder)
+            ui.a.receiveFeatureReport.mockResolvedValueOnce(
+                mode === "mac" ? mac : windows,
+            );
+        await ui.click("Run four reads");
+        expect(
+            ui.a.sendFeatureReport.mock.calls
+                .slice(2)
+                .map(([id, bytes]) => [id, ...bytes]),
+        ).toEqual(
+            requestOrder.map((mode) => [
+                5,
+                0x84,
+                mode === "mac" ? 0xd4 : 0xd8,
+                0,
+                0,
+                0,
+            ]),
+        );
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(6);
+        expect(JSON.parse(getReadReport(ui)!.value)).toEqual({
+            format: "air75-read-diagnostics-v1",
+            requestOrder,
+            completed: 4,
+            frame: "valid",
+            modeIdentity: "unverified",
+            freshness: "unverified",
+            // Same within-run pattern in both orders, even though the first
+            // ("A") response comes from a different fixture.
+            payloadGroups: "ABBA",
+            headerGroups: "ABBA",
+            varyingHeaderOffsets: [2],
+        });
+        expect(startMac.disabled).toBe(true);
+    },
+);
+
+it("preserves the reverse order in a sanitized failure and does not try a second GET", async () => {
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    ui.click("Диагностика чтения");
+    const startMac = ui.byId("read-diagnostic-start-mac") as HTMLInputElement;
+    startMac.checked = true;
+    startMac.onchange!.call(startMac, {} as Event);
+    expect(
+        ui.latest(
+            (n) =>
+                n.textContent ===
+                "Порядок запросов: Mac → Windows → Windows → Mac",
+        ),
+    ).toBeDefined();
+    ui.a.receiveFeatureReport.mockRejectedValueOnce(
+        new Error("PRIVATE reverse read failure"),
+    );
+    await ui.click("Запустить 4 чтения");
+    expect(JSON.parse(getReadReport(ui)!.value)).toEqual({
+        format: "air75-read-diagnostics-v1",
+        requestOrder: ["mac", "win", "win", "mac"],
+        completed: 0,
+        modeIdentity: "unverified",
+        freshness: "unverified",
+        error: "read-failed",
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(3);
+    expect(ui.a.sendFeatureReport).toHaveBeenLastCalledWith(
+        5,
+        Uint8Array.from([0x84, 0xd4, 0, 0, 0]),
+    );
+});
+
+it.each(["ABBABAAB", "ABBAABBA"])(
+    "reports %s in one shared comparison across both orders",
+    async (pattern) => {
+        const ui = setup();
+        const writeText = vi.fn();
+        vi.stubGlobal("navigator", { hid: ui.hid, clipboard: { writeText } });
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click("Connect keyboard");
+        ui.click("Read diagnostics");
+        const both = ui.byId("read-diagnostic-both") as HTMLInputElement;
+        const startMac = ui.byId(
+            "read-diagnostic-start-mac",
+        ) as HTMLInputElement;
+        expect(both.checked).toBe(false);
+        expect(ui.button("Run four reads")).toBeDefined();
+        both.checked = true;
+        both.onchange!.call(both, {} as Event);
+        expect(startMac.disabled).toBe(true);
+        both.checked = false;
+        both.onchange!.call(both, {} as Event);
+        expect(startMac.disabled).toBe(false);
+        both.checked = true;
+        both.onchange!.call(both, {} as Event);
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        const requestOrder = [
+            "win",
+            "mac",
+            "mac",
+            "win",
+            "mac",
+            "win",
+            "win",
+            "mac",
+        ];
+        expect(
+            ui.latest(
+                (node) =>
+                    node.textContent ===
+                    "Request order: Windows → Mac → Mac → Windows → Mac → Windows → Windows → Mac",
+            ),
+        ).toBeDefined();
+        const a = new DataView(ui.response.buffer.slice(0));
+        const b = new DataView(ui.response.buffer.slice(0));
+        b.setUint8(2, 249);
+        b.setUint32(1028, 0xdeadbeef, true);
+        for (const group of pattern)
+            ui.a.receiveFeatureReport.mockResolvedValueOnce(
+                group === "A" ? a : b,
+            );
+        await ui.click("Run eight reads");
+        expect(
+            ui.a.sendFeatureReport.mock.calls
+                .slice(2)
+                .map(([id, bytes]) => [id, ...bytes]),
+        ).toEqual(
+            requestOrder.map((mode) => [
+                5,
+                0x84,
+                mode === "mac" ? 0xd4 : 0xd8,
+                0,
+                0,
+                0,
+            ]),
+        );
+        expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(10);
+        expect(ui.a.open).toHaveBeenCalledTimes(10);
+        expect(ui.a.close).toHaveBeenCalledTimes(10);
+        const report = getReadReport(ui)!.value;
+        expect(JSON.parse(report)).toEqual({
+            format: "air75-read-diagnostics-v2",
+            requestOrder,
+            completed: 8,
+            frame: "valid",
+            modeIdentity: "unverified",
+            freshness: "unverified",
+            payloadGroups: pattern,
+            headerGroups: pattern,
+            varyingHeaderOffsets: [2],
+        });
+        expect(report).not.toMatch(/249|3735928559|deadbeef|sha256/);
+        expect(writeText).not.toHaveBeenCalled();
+        expect(ui.button("Write").onclick).toBeNull();
+    },
+);
+
+it.each(["cancelled", "malformed"])(
+    "stops a combined run in the second half when %s",
+    async (fault) => {
+        const ui = setup();
+        vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        const bridge = await import("../src/bridge.js");
+        await ui.click("Connect keyboard");
+        ui.click("Диагностика чтения");
+        const both = ui.byId("read-diagnostic-both") as HTMLInputElement;
+        both.checked = true;
+        both.onchange!.call(both, {} as Event);
+        let finish!: (response: DataView) => void;
+        for (let i = 0; i < 4; i++)
+            ui.a.receiveFeatureReport.mockResolvedValueOnce(ui.response);
+        ui.a.receiveFeatureReport.mockImplementationOnce(
+            () =>
+                new Promise<DataView>((resolve) => {
+                    finish = resolve;
+                }),
+        );
+        const pending = ui.click("Запустить 8 чтений");
+        await vi.waitFor(() =>
+            expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(7),
+        );
+        // The same reservation still applies to the second half.
+        await expect(bridge.exportSnapshot()).rejects.toThrow(
+            /already in progress/,
+        );
+        if (fault === "cancelled") ui.click("Закрыть");
+        finish(
+            fault === "malformed"
+                ? new DataView(new ArrayBuffer(16))
+                : ui.response,
+        );
+        await pending;
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(7);
+        expect(ui.a.close).toHaveBeenCalledTimes(7);
+        if (fault === "cancelled") {
+            expect(getReadReport(ui)).toBeUndefined();
+        } else {
+            expect(JSON.parse(getReadReport(ui)!.value)).toEqual({
+                format: "air75-read-diagnostics-v2",
+                requestOrder: [
+                    "win",
+                    "mac",
+                    "mac",
+                    "win",
+                    "mac",
+                    "win",
+                    "win",
+                    "mac",
+                ],
+                completed: 4,
+                modeIdentity: "unverified",
+                freshness: "unverified",
+                error: "invalid-frame",
+            });
+        }
+    },
+);

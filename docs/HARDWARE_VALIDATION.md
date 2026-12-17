@@ -24,6 +24,8 @@ Air60, Halo75, wireless modes and other device generations are outside the initi
 
 ## Conditions for enabling writes
 
+[Task 06](reports/task-06.md) exercises a simulated keymap transaction with full per-mode readback and fault injection. The simulator supplies mode and freshness metadata outside the packet; the physical GET protocol is not known to provide that evidence. This is not an adapter, hardware trial or go-ahead to enable writes.
+
 [Task 05](reports/task-05.md) added own-property checks for physical keys, output codes and modifiers. Retain those regressions and the explicit bracket migration check. Configuration writes remain disabled pending all of the following conditions.
 
 1. Prove offline that a full snapshot preserves both modes, including unknown words. Check model, size and format. Never use remap YAML as a recovery image.
@@ -31,6 +33,10 @@ Air60, Halo75, wireless modes and other device generations are outside the initi
 3. Review an exact per-mode diff and recovery plan. Require explicit permission for a limited hardware trial and separate review before changing the default gate.
 4. Validate readback against the intended full data after each mode. Stop on a mismatch, failed operation or disconnect. Record uncertainty and preserve the original snapshot. Never retry an uncertain write automatically.
 5. Require independent RGB evidence and recovery. A keymap snapshot cannot restore RGB settings. No speculative commands, firmware flashes or factory resets.
+
+## Optional GET read diagnostics
+
+The [Task 06 instructions](reports/task-06.md#optional-read-diagnostics) describe the explicitly started, read-only diagnostic and the shareable local report. On December 17, 2026 (UTC+7) the owner reported separate Windows-first and Mac-first runs: both had four valid responses, with payload and header equality pattern `ABBA` and only header offset 2 varying. Groups are local to each report. The owner’s combined eight-read run in one diagnostic session then returned 8/8 valid responses, with payload and header patterns both `ABBABAAB` and only offset 2 varying. The groups associated with the request labels across both orders in that run. The response modes and the meaning of offset 2 are not independently verified. No post-write freshness was measured, and writes remain disabled.
 
 ## Future RGB investigation
 

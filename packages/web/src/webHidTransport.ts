@@ -18,6 +18,7 @@
 import {
     AIR75,
     DATA_REPORT_ID,
+    MAX_REPORT_SIZE,
     HidChannels,
     NuPhyKeyboard,
     PermissionsError,
@@ -27,6 +28,9 @@ import {
     hidAccessFailureMessage,
     PRODUCT_ID,
     VENDOR_ID,
+    buildGetKeymapRequest,
+    parseKeymapReport,
+    type KeyboardMode,
 } from "@nuphy-legacy/core";
 
 export const WRITES_DISABLED =
@@ -219,6 +223,167 @@ export async function readKeymapPair<T>(
         const result = await finish(win, mac);
         checkOwner(device, owner);
         return result;
+    } finally {
+        release(device, owner);
+    }
+}
+
+// These are request labels, not independently identified response modes.
+const diagnosticOrders = {
+    win: Object.freeze(["win", "mac", "mac", "win"] as const),
+    mac: Object.freeze(["mac", "win", "win", "mac"] as const),
+    both: Object.freeze([
+        "win",
+        "mac",
+        "mac",
+        "win",
+        "mac",
+        "win",
+        "win",
+        "mac",
+    ] as const),
+};
+
+export type DiagnosticSequence = KeyboardMode | "both";
+
+export function diagnosticOrder(sequence: DiagnosticSequence) {
+    return sequence === "both"
+        ? diagnosticOrders.both
+        : sequence === "mac"
+          ? diagnosticOrders.mac
+          : diagnosticOrders.win;
+}
+
+function diagnosticBase(sequence: DiagnosticSequence) {
+    return {
+        format:
+            sequence === "both"
+                ? "air75-read-diagnostics-v2"
+                : "air75-read-diagnostics-v1",
+        requestOrder: diagnosticOrder(sequence),
+        modeIdentity: "unverified",
+        freshness: "unverified",
+    } as const;
+}
+
+type DiagnosticFailure =
+    | "not-connected"
+    | "busy"
+    | "session-ended"
+    | "read-failed"
+    | "invalid-frame";
+
+export function diagnosticFailure(
+    error: DiagnosticFailure,
+    completed = 0,
+    sequence: DiagnosticSequence = "win",
+) {
+    return { ...diagnosticBase(sequence), completed, error };
+}
+
+// Assign arbitrary equality labels by first occurrence; no actual data or
+// digest from the private transaction leaves this function's caller.
+function equalityGroups(items: readonly (readonly number[])[]) {
+    return items
+        .map((item) =>
+            String.fromCharCode(
+                65 +
+                    items.findIndex(
+                        (first) =>
+                            item.length === first.length &&
+                            item.every((word, i) => word === first[i]),
+                    ),
+            ),
+        )
+        .join("");
+}
+
+/** Fixed read-only diagnostic, not a general raw report interface. */
+export async function diagnoseKeymapReads(
+    device: HIDDevice,
+    signal: AbortSignal,
+    sequence: DiagnosticSequence = "win",
+) {
+    const summary = diagnosticBase(sequence);
+    const fail = (error: DiagnosticFailure, completed = 0) => ({
+        ...summary,
+        completed,
+        error,
+    });
+    if (signal.aborted) return fail("session-ended");
+    if (owners.has(device)) return fail("busy");
+
+    let owner: Owner;
+    try {
+        owner = acquire(device);
+    } catch {
+        return fail("session-ended");
+    }
+    const active = () => {
+        try {
+            if (signal.aborted) return false;
+            checkDevice(device);
+            checkOwner(device, owner);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const payloads: number[][] = [];
+    const headers: number[][] = [];
+    try {
+        for (const mode of summary.requestOrder) {
+            if (!active()) return fail("session-ended", payloads.length);
+            let invalidFrame = false;
+            try {
+                const channels = await openChannels(device, owner);
+                let words: number[];
+                let header: number[];
+                try {
+                    if (!active())
+                        return fail("session-ended", payloads.length);
+                    await channels.sendRequestReport(
+                        buildGetKeymapRequest(descriptor, mode),
+                    );
+                    if (!active())
+                        return fail("session-ended", payloads.length);
+                    const report = await channels.receiveDataReport(
+                        DATA_REPORT_ID,
+                        MAX_REPORT_SIZE,
+                    );
+                    if (!active())
+                        return fail("session-ended", payloads.length);
+                    invalidFrame = true;
+                    words = parseKeymapReport(report);
+                    header = [...report.subarray(1, 8)];
+                    invalidFrame = false;
+                } finally {
+                    await channels.close();
+                }
+                if (!active()) return fail("session-ended", payloads.length);
+                payloads.push(words);
+                headers.push(header);
+            } catch {
+                return fail(
+                    !active()
+                        ? "session-ended"
+                        : invalidFrame
+                          ? "invalid-frame"
+                          : "read-failed",
+                    payloads.length,
+                );
+            }
+        }
+        return {
+            ...summary,
+            completed: payloads.length,
+            frame: "valid",
+            payloadGroups: equalityGroups(payloads),
+            headerGroups: equalityGroups(headers),
+            varyingHeaderOffsets: headers[0]!.flatMap((byte, i) =>
+                headers.every((header) => header[i] === byte) ? [] : [i + 1],
+            ),
+        } as const;
     } finally {
         release(device, owner);
     }

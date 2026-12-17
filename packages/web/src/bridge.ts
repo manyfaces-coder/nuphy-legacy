@@ -37,11 +37,15 @@ import {
     WRITES_DISABLED,
     cancelDeviceOperations,
     readKeymapPair,
+    diagnoseKeymapReads,
+    diagnosticFailure,
+    type DiagnosticSequence,
     isVendorCollection,
     keyboardFromHidDevice,
 } from "./webHidTransport.js";
 
 export { WRITES_DISABLED, describeAir75Word };
+export { diagnosticOrder } from "./webHidTransport.js";
 /** File-only comparison. This entry point never uses the selected device. */
 export async function compareProfileFiles(
     snapshotText: string,
@@ -207,6 +211,21 @@ export async function exportSnapshot(): Promise<string> {
         await verifySnapshot(text, snapshot);
         return text;
     });
+}
+
+/** One explicit diagnostic on the already selected session; never reconnect. */
+export async function diagnoseReads(
+    signal: AbortSignal,
+    sequence: DiagnosticSequence = "win",
+) {
+    if (!selected || !keyboard)
+        return diagnosticFailure("not-connected", 0, sequence);
+    const token = session;
+    const device = selected;
+    const result = await diagnoseKeymapReads(device, signal, sequence);
+    return token === session && device === selected && !signal.aborted
+        ? result
+        : diagnosticFailure("session-ended", result.completed, sequence);
 }
 
 export async function checkSnapshot(text: string): Promise<void> {

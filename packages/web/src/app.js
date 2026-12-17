@@ -128,18 +128,20 @@ function toast(message, kind = "info", timeout = 4000) {
     );
 }
 
-function modal(build) {
+function modal(build, onDismiss) {
     let overlay = n("div", (e) => {
         e.className = "modal-overlay";
+        const dismiss = () => {
+            onDismiss?.();
+            e.remove();
+        };
         e.onclick = (ev) => {
-            if (ev.target === e) {
-                e.remove();
-            }
+            if (ev.target === e) dismiss();
         };
         e.appendChild(
             n("div", (card) => {
                 card.className = "modal-card card";
-                build(card, () => e.remove());
+                build(card, dismiss);
             }),
         );
     });
@@ -1073,6 +1075,181 @@ function openProfilePreview() {
     });
 }
 
+const diagnosticWords = {
+    en: {
+        open: "Read diagnostics",
+        start: "Run four reads",
+        startBoth: "Run eight reads",
+        both: "Compare both orders in one run (8 reads)",
+        close: "Close",
+        copy: "Copy report",
+        copied: "Report copied.",
+        select: "Select and copy the report text.",
+        pending: "Reading…",
+        stale: "The keyboard changed or disconnected. No diagnostic started.",
+        success: "Finished. Only the sanitized report below can be copied.",
+        report: "Sanitized read diagnostic report",
+        intro: "Sends read requests to one wired Air75. Close this window to stop further requests. No settings are written.",
+        startMac: "Start with Mac",
+        order: "Request order:",
+        limits: "Identical letters group matching results within this report only. They do not prove the response mode or freshness. A report contains no keymaps, raw header bytes or device identifiers.",
+        errors: {
+            "not-connected": "No keyboard selected.",
+            "busy": "Another keyboard read is in progress.",
+            "session-ended": "The keyboard changed or disconnected.",
+            "read-failed": "A keyboard read failed.",
+            "invalid-frame":
+                "The response had an unexpected length or report ID.",
+        },
+    },
+    ru: {
+        open: "Диагностика чтения",
+        start: "Запустить 4 чтения",
+        startBoth: "Запустить 8 чтений",
+        both: "Сравнить оба порядка за один прогон (8 чтений)",
+        close: "Закрыть",
+        copy: "Скопировать отчёт",
+        copied: "Отчёт скопирован.",
+        select: "Выдели и скопируй текст отчёта.",
+        pending: "Читаю раскладки…",
+        stale: "Клавиатура отключилась или сменилась. Диагностика не запущена.",
+        success: "Готово. Ниже отчёт, которым можно поделиться.",
+        report: "Обезличенный отчёт диагностики чтения",
+        intro: "Запросы на чтение к одной проводной Air75. Закрой окно, чтобы остановить новые запросы. Настройки не записываются.",
+        startMac: "Начать с Mac",
+        order: "Порядок запросов:",
+        limits: "Одинаковые буквы обозначают совпадения только внутри этого отчёта. Они не подтверждают режим или свежесть ответа. В отчёте нет раскладок, сырых заголовков и идентификаторов устройства.",
+        errors: {
+            "not-connected": "Клавиатура не выбрана.",
+            "busy": "Уже выполняется другое чтение клавиатуры.",
+            "session-ended": "Клавиатура отключилась или сменилась.",
+            "read-failed": "Не удалось прочитать ответ клавиатуры.",
+            "invalid-frame":
+                "Ответ имеет неожиданную длину или номер отчёта HID.",
+        },
+    },
+};
+
+function diagnosticLabels() {
+    return isRussian() ? diagnosticWords.ru : diagnosticWords.en;
+}
+
+function openReadDiagnostics() {
+    const labels = diagnosticLabels();
+    const session = bridge.currentSession();
+    const controller = new AbortController();
+    modal(
+        (card, close) => {
+            card.appendChild(n("h3", (h) => (h.textContent = labels.open)));
+            for (const message of [labels.intro, labels.limits]) {
+                card.appendChild(n("p", (p) => (p.textContent = message)));
+            }
+            const startMac = n("input", (input) => {
+                input.type = "checkbox";
+                input.id = "read-diagnostic-start-mac";
+                input.checked = false;
+            });
+            card.appendChild(
+                n("label", (label) => {
+                    label.append(
+                        startMac,
+                        document.createTextNode(labels.startMac),
+                    );
+                }),
+            );
+            const both = n("input", (input) => {
+                input.type = "checkbox";
+                input.id = "read-diagnostic-both";
+                input.checked = false;
+            });
+            card.appendChild(
+                n("div", (row) => {
+                    row.appendChild(
+                        n("label", (label) => {
+                            label.append(
+                                both,
+                                document.createTextNode(labels.both),
+                            );
+                        }),
+                    );
+                }),
+            );
+            const sequence = () =>
+                both.checked ? "both" : startMac.checked ? "mac" : "win";
+            const order = n("p", (p) => {
+                p.setAttribute("aria-live", "polite");
+            });
+            card.appendChild(order);
+            const status = n("p", (p) => {
+                p.setAttribute("role", "status");
+            });
+            const run = button(labels.start, async () => {
+                if (run.disabled || controller.signal.aborted) return;
+                run.disabled = true;
+                startMac.disabled = true;
+                both.disabled = true;
+                if (
+                    session !== bridge.currentSession() ||
+                    window.keyboardInfo === null
+                ) {
+                    status.textContent = labels.stale;
+                    return;
+                }
+                status.textContent = labels.pending;
+                const result = await bridge.diagnoseReads(
+                    controller.signal,
+                    sequence(),
+                );
+                if (controller.signal.aborted) return;
+                status.textContent = result.error
+                    ? labels.errors[result.error]
+                    : labels.success;
+                const report = JSON.stringify(result, null, 2);
+                const field = n("textarea", (area) => {
+                    area.className = "read-diagnostic-report";
+                    area.setAttribute("aria-label", labels.report);
+                    area.readOnly = true;
+                    area.rows = 10;
+                    area.value = report;
+                });
+                card.appendChild(field);
+                card.appendChild(
+                    button(labels.copy, async () => {
+                        if (controller.signal.aborted) return;
+                        try {
+                            await navigator.clipboard.writeText(report);
+                            if (!controller.signal.aborted)
+                                status.textContent = labels.copied;
+                        } catch {
+                            if (controller.signal.aborted) return;
+                            field.select();
+                            status.textContent = labels.select;
+                        }
+                    }),
+                );
+            });
+            const updateSelection = () => {
+                if (run.disabled) return;
+                startMac.disabled = both.checked;
+                order.textContent =
+                    labels.order +
+                    " " +
+                    bridge
+                        .diagnosticOrder(sequence())
+                        .map((mode) => (mode === "mac" ? "Mac" : "Windows"))
+                        .join(" → ");
+                run.innerHTML = both.checked ? labels.startBoth : labels.start;
+            };
+            both.onchange = startMac.onchange = updateSelection;
+            updateSelection();
+            card.appendChild(run);
+            card.appendChild(button(labels.close, close));
+            card.appendChild(status);
+        },
+        () => controller.abort(),
+    );
+}
+
 function downloadText(filename, string, type) {
     let blob = new Blob([string], { type });
     let anchor = n("a", (e) => {
@@ -1259,6 +1436,9 @@ function renderToolbar() {
             group.appendChild(button("Save", saveConfigFile));
             group.appendChild(button("Export remaps", exportRemaps));
             group.appendChild(button("Export snapshot", exportSnapshot));
+            group.appendChild(
+                button(diagnosticLabels().open, openReadDiagnostics),
+            );
             group.appendChild(button("Check snapshot", pickSnapshot));
             group.appendChild(button(previewLabels().open, openProfilePreview));
         }),
