@@ -279,7 +279,7 @@ it("checks files without WebHID and reports the limits of offline verification",
     Object.assign(input, { files: [{ text: async () => text }] });
     await input.onchange!.call(input, {} as Event);
     expect(
-        ui.latest((n) => n.className === "toast success")?.innerHTML,
+        ui.latest((n) => n.className === "toast success")?.textContent,
     ).toMatch(/Device state unverified/);
     expect(ui.state.keyboardInfo).toBeNull();
 });
@@ -1768,4 +1768,266 @@ it("keeps the existing backdrop cancel without dismissing on a drag from inside"
     expect(dialog.close).toHaveBeenCalledOnce();
     expect(ui.doc.activeElement).toBe(opener);
     expect(ui.state.config.marshall()).toEqual(draft);
+});
+
+it("uses the newly selected language after a pending YAML read without affecting the session", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const bridge = await import("../src/bridge.js");
+    await ui.click("Connect keyboard");
+    const session = bridge.currentSession();
+    ui.click("Open");
+    const field = ui.latest(
+        (node) => node.getAttribute("aria-label") === "YAML profile file",
+    ) as HTMLInputElement;
+    let finish!: (text: string) => void;
+    Object.assign(field, {
+        files: [
+            {
+                text: () =>
+                    new Promise<string>((resolve) => {
+                        finish = resolve;
+                    }),
+            },
+        ],
+    });
+    const pending = field.onchange!.call(field, {} as Event);
+    changeLanguage(ui, "app-language", "ru");
+    finish("keys: {capslock: esc}");
+    await pending;
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { capslock: { key: "esc" } },
+        mackeys: {},
+    });
+    expect(
+        ui.latest((node) => node.className === "toast success")!.textContent,
+    ).toContain("Профиль загружен");
+    expect(bridge.currentSession()).toBe(session);
+
+    const downloader = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+    try {
+        ui.click("Сохранить");
+        const text = await (downloader.mock.calls[0]![0] as Blob).text();
+        expect(parseYamlProfile(AIR75, text)).toEqual(
+            ui.state.config.marshall(),
+        );
+        expect(
+            ui.latest(
+                (node) =>
+                    node.tagName === "a" &&
+                    (node as HTMLAnchorElement).download === "nuphy-legacy.yml",
+            ),
+        ).toBeDefined();
+        expect(
+            ui.latest((node) => node.className === "toast success")!
+                .textContent,
+        ).toBe("Запрошено скачивание YAML.");
+    } finally {
+        downloader.mockRestore();
+    }
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("explains bad YAML in Russian without leaking the file excerpt or changing the draft", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    vi.stubGlobal("navigator", {
+        language: "ru-RU",
+        hid: ui.hid,
+        clipboard: { writeText: vi.fn() },
+    });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Подключить клавиатуру");
+    await ui.loadProfile("keys: {capslock: esc}");
+    const draft = structuredClone(ui.state.config.marshall());
+    await ui.loadProfile("keys: [PRIVATE_YAML_EXCERPT");
+    expect(
+        ui.latest((node) => node.textContent === "Некорректный файл YAML"),
+    ).toBeDefined();
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent?.includes(
+                    "Проверь синтаксис и отступы YAML",
+                ) === true,
+        ),
+    ).toBeDefined();
+    expect(
+        ui.latest((node) =>
+            [node.textContent, node.innerHTML, node.innerText].some((value) =>
+                value?.includes("PRIVATE_YAML_EXCERPT"),
+            ),
+        ),
+    ).toBeUndefined();
+    expect(ui.button("Copy commands")).toBeUndefined();
+    expect(ui.state.config.marshall()).toEqual(draft);
+    ui.click("Закрыть");
+    await ui.loadProfile("keys: {rbracket: esc}");
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent === "Как обозначены клавиши со скобками?",
+        ),
+    ).toBeDefined();
+    expect(ui.state.config.marshall()).toEqual(draft);
+    ui.click("Старый Nupsi");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: { lbracket: { key: "esc" } },
+        mackeys: {},
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("reports file read and snapshot validation outcomes in Russian without HID or an error path", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "ru-RU" });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const check = () => {
+        ui.click("Проверить снимок");
+        return ui.latest(
+            (node) => node.getAttribute("aria-label") === "Файл снимка JSON",
+        ) as HTMLInputElement;
+    };
+    const valid = await serializeSnapshot(
+        await createSnapshot(AIR75.defaultKeymap.win, AIR75.defaultKeymap.mac),
+    );
+    const input = check();
+    Object.assign(input, { files: [{ text: async () => valid }] });
+    await input.onchange!.call(input, {} as Event);
+    expect(
+        ui.latest((node) => node.className === "toast success")!.textContent,
+    ).toContain("Состояние клавиатуры не проверено");
+    const damaged = check();
+    const obj = JSON.parse(valid);
+    obj.sha256 = "0".repeat(64);
+    Object.assign(damaged, {
+        files: [{ text: async () => JSON.stringify(obj) }],
+    });
+    await damaged.onchange!.call(damaged, {} as Event);
+    expect(
+        ui.latest((node) => node.textContent === "Не удалось проверить снимок"),
+    ).toBeDefined();
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent?.includes(
+                    "Контрольная сумма снимка не совпадает",
+                ) === true,
+        ),
+    ).toBeDefined();
+    ui.click("Закрыть");
+    const unreadable = check();
+    Object.assign(unreadable, {
+        files: [
+            {
+                text: async () => {
+                    throw new Error("/tmp/PRIVATE_SNAPSHOT_ID");
+                },
+            },
+        ],
+    });
+    await unreadable.onchange!.call(unreadable, {} as Event);
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent?.includes("PRIVATE_SNAPSHOT_ID") === true,
+        ),
+    ).toBeUndefined();
+    expect(
+        ui.latest(
+            (node) =>
+                node.textContent?.includes("Снимок не удалось прочитать") ===
+                true,
+        ),
+    ).toBeDefined();
+    expect(ui.hid.requestDevice).not.toHaveBeenCalled();
+    expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
+});
+
+it("localizes preset descriptions live and applies the same option ID without losing focus", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {capslock: esc}");
+    const original = structuredClone(ui.state.config.marshall());
+    ui.click("Presets");
+    const option = () =>
+        ui.latest(
+            (node) =>
+                node.getAttribute("data-preset-option") === "cmd-position",
+        )!;
+    const old = option();
+    old.focus();
+    expect(old.textContent).toBe("Next to space (⌘ position)");
+    changeLanguage(ui, "app-language", "ru");
+    expect(option()).toBe(old);
+    expect(old.textContent).toBe("Рядом с пробелом (позиция ⌘)");
+    expect(ui.doc.activeElement).toBe(old);
+    expect(ui.state.config.marshall()).toEqual(original);
+    old.onclick!.call(old, {} as PointerEvent);
+    expect(option()).not.toBe(old);
+    expect(ui.doc.activeElement).toBe(option());
+    expect(option().getAttribute("aria-pressed")).toBe("true");
+    expect(ui.state.config.marshall()).toEqual({
+        keys: {
+            capslock: { key: "esc" },
+            lalt: { key: "lctrl" },
+            lctrl: { key: "lalt" },
+        },
+        mackeys: {},
+    });
+    expect(
+        ui.latest(
+            (node) =>
+                node.className === "preset-detail" &&
+                node.textContent?.includes("Alt переходит") === true,
+        ),
+    ).toBeDefined();
+    ui.click("Закрыть");
+    expect(ui.doc.activeElement).toBe(ui.byId("presets-opener"));
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("keeps an already-open preset from changing a draft after device-session loss", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {capslock: esc}");
+    const draft = structuredClone(ui.state.config.marshall());
+    ui.click("Presets");
+    const stale = ui.latest(
+        (node) => node.getAttribute("data-preset-option") === "cmd-position",
+    )!;
+    ui.disconnect();
+    stale.onclick!.call(stale, {} as PointerEvent);
+    expect(ui.state.config.marshall()).toEqual(draft);
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("provides Russian descriptions for every stable preset group and option ID", async () => {
+    // @ts-expect-error Preset data and UI copy are JavaScript.
+    const { PRESET_GROUPS } = await import("../src/presets.js");
+    // @ts-expect-error Preset data and UI copy are JavaScript.
+    const { presetCopy } = await import("../src/presetCopy.js");
+    expect(PRESET_GROUPS).toHaveLength(7);
+    let options = 0;
+    for (const group of PRESET_GROUPS) {
+        expect(presetCopy(group).hint[1]).toMatch(/[А-Яа-яЁё]/);
+        for (const option of group.options) {
+            options++;
+            expect(presetCopy(group, option).hint[1]).toMatch(/[А-Яа-яЁё]/);
+        }
+    }
+    expect(options).toBe(31);
 });

@@ -33,6 +33,8 @@ import {
 } from "./presets.js";
 import { g, n } from "./tinydom.js";
 import { air75GuideTitle, openAir75Guide } from "./air75Guide.js";
+import { copy, fileProblem, keyboardProblem } from "./workflowCopy.js";
+import { presetCopy } from "./presetCopy.js";
 import {
     applyDocumentLanguage,
     bindLanguage,
@@ -146,7 +148,8 @@ function toast(message, kind = "info", timeout = 4000) {
     container.appendChild(
         n("div", (e) => {
             e.className = `toast ${kind}`;
-            e.innerHTML = message;
+            if (Array.isArray(message)) localizedText(e, ...message);
+            else e.textContent = message;
             setTimeout(() => e.remove(), timeout);
         }),
     );
@@ -173,36 +176,15 @@ function modal(build, onDismiss) {
     return overlay;
 }
 
-function showErrorPanel(title, message) {
-    // Permission errors carry shell commands after a blank line; surface them
-    // in a copyable block instead of a wall of text.
-    let [text, ...rest] = String(message).split("\n\n");
-    let commands = rest.join("\n\n");
+function showErrorPanel(title, detail) {
+    // Render trusted UI copy only, not raw parser or browser exceptions.
     modal((card, close) => {
-        card.appendChild(n("h3", (h) => (h.textContent = title)));
-        // textContent, not innerHTML: `text` can contain device-provided
-        // strings (e.g. an HID product name) or YAML file contents.
-        card.appendChild(n("p", (p) => (p.textContent = text)));
-        if (commands) {
-            card.appendChild(
-                n("pre", (pre) => {
-                    pre.className = "command-block";
-                    pre.innerText = commands;
-                }),
-            );
-        }
+        card.appendChild(n("h3", (h) => localizedText(h, ...title)));
+        card.appendChild(n("p", (p) => localizedText(p, ...detail)));
         card.appendChild(
             n("p", (row) => {
                 row.className = "modal-buttons";
-                if (commands && navigator.clipboard) {
-                    row.appendChild(
-                        button("Copy commands", async () => {
-                            await navigator.clipboard.writeText(commands);
-                            toast("Copied to clipboard", "success");
-                        }),
-                    );
-                }
-                row.appendChild(button("Close", close));
+                row.appendChild(editorButton(...copy.close, close));
             }),
         );
     });
@@ -700,8 +682,8 @@ async function connectKeyboard(event) {
         bridge.invalidateKeyboard();
         window.keyboardInfo = null;
         showErrorPanel(
-            info ? "Keymap read failed" : "Keyboard error",
-            err.message,
+            info ? copy.readError : copy.keyboardError,
+            keyboardProblem(err),
         );
     }
     render();
@@ -725,40 +707,49 @@ function revertChanges() {
     }
     window.config.unmarshall(structuredClone(window.deviceState));
     window.currentKey = null;
-    toast("Local edits discarded.", "info", 2500);
+    toast(copy.reverted, "info", 2500);
     render();
 }
 
 function chooseBracketIds(onChoose) {
     modal((card, close) => {
         card.appendChild(
-            n(
-                "h3",
-                (h) => (h.textContent = "Which bracket keys did you mean?"),
+            n("h3", (h) =>
+                localizedText(
+                    h,
+                    "Which bracket keys did you mean?",
+                    "Как обозначены клавиши со скобками?",
+                ),
             ),
         );
         card.appendChild(
             n("p", (p) => {
-                p.textContent =
-                    "Older Air75 exports used rbracket for [ and lbracket for ]. Choose Old Nupsi to preserve those positions, or Literal IDs for lbracket = [ and rbracket = ].";
+                localizedText(
+                    p,
+                    "Older Air75 exports used rbracket for [ and lbracket for ]. Choose Old Nupsi to preserve those positions, or Literal IDs for lbracket = [ and rbracket = ].",
+                    "В старых профилях Air75 код rbracket обозначал [, а lbracket — ]. Выбери «Старый Nupsi» для таких файлов или «Буквальные коды», если lbracket = [ и rbracket = ].",
+                );
             }),
         );
         card.appendChild(
             n("p", (p) => {
-                p.textContent =
-                    "This replaces the local draft and applies to both modes. Output keys stay unchanged. Cancel if unsure or if the modes use different conventions.";
+                localizedText(
+                    p,
+                    "This replaces the local draft and applies to both modes. Output keys stay unchanged. Cancel if unsure or if the modes use different conventions.",
+                    "Профиль заменит локальный черновик обеих раскладок. Выходные коды не изменятся. Если не уверен или правила в раскладках разные, нажми «Отмена».",
+                );
             }),
         );
         card.appendChild(
             n("p", (row) => {
                 row.className = "modal-buttons";
-                row.appendChild(button("Cancel", close));
-                for (const [label, ids] of [
-                    ["Old Nupsi", "nupsi-legacy"],
-                    ["Literal IDs", "literal"],
+                row.appendChild(editorButton(...copy.cancel, close));
+                for (const [en, ru, ids] of [
+                    ["Old Nupsi", "Старый Nupsi", "nupsi-legacy"],
+                    ["Literal IDs", "Буквальные коды", "literal"],
                 ]) {
                     row.appendChild(
-                        button(label, () => {
+                        editorButton(en, ru, () => {
                             close();
                             onChoose(ids);
                         }),
@@ -784,15 +775,15 @@ function loadProfile(value, token, revision, bracketIds) {
         window.config.unmarshall(profile);
         window.currentKey = null;
         render();
-        toast(
-            "Profile loaded locally. Keyboard writes are disabled.",
-            "success",
-        );
+        toast(copy.loaded, "success");
     } catch (err) {
         if (err instanceof bridge.AmbiguousBracketsError) {
             chooseBracketIds((ids) => loadProfile(value, token, revision, ids));
         } else {
-            showErrorPanel("Invalid YAML file", err.message);
+            showErrorPanel(
+                copy.invalidYaml,
+                fileProblem(err, copy.yamlProfile),
+            );
         }
     }
 }
@@ -800,18 +791,15 @@ function loadProfile(value, token, revision, bracketIds) {
 async function openConfigFile(file, token, revision) {
     try {
         loadProfile(await file.text(), token, revision);
-    } catch (err) {
+    } catch {
         if (isCurrentProfileOpen(token, revision))
-            showErrorPanel("Invalid YAML file", err.message);
+            showErrorPanel(copy.invalidYaml, copy.yamlRead);
     }
 }
 
 function pickConfigFile() {
     if (window.keyboardInfo === null) {
-        toast(
-            "Connect a keyboard first: profiles are validated against it.",
-            "warning",
-        );
+        toast(copy.connectToOpen, "warning");
         return;
     }
     const token = bridge.currentSession();
@@ -819,6 +807,10 @@ function pickConfigFile() {
     let input = n("input", (e) => {
         e.setAttribute("type", "file");
         e.setAttribute("accept", ".yml,.yaml");
+        e.setAttribute(
+            "aria-label",
+            copy.profileFile[language() === "ru" ? 1 : 0],
+        );
         e.onchange = () => {
             if (input.files.length !== 0) {
                 return openConfigFile(input.files[0], token, revision);
@@ -838,17 +830,19 @@ function downloadYaml(filename, object) {
 
 async function exportSnapshot() {
     const token = bridge.currentSession();
+    let downloading = false;
     try {
         const text = await bridge.exportSnapshot();
         if (token !== bridge.currentSession()) return;
+        downloading = true;
         downloadText("air75-v1.keymap.json", text, "application/json");
-        toast(
-            "File integrity checked offline. Mode and freshness unverified. Snapshot download requested. RGB excluded.",
-            "success",
-        );
+        toast(copy.snapshotExported, "success");
     } catch (err) {
         if (token === bridge.currentSession())
-            showErrorPanel("Snapshot export failed", err.message);
+            showErrorPanel(
+                copy.snapshotExportFailed,
+                downloading ? copy.downloadProblem : keyboardProblem(err),
+            );
     }
 }
 
@@ -856,18 +850,26 @@ function pickSnapshot() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".json";
+    input.setAttribute(
+        "aria-label",
+        copy.snapshotFile[language() === "ru" ? 1 : 0],
+    );
     input.onchange = async () => {
         const file = input.files[0];
         if (!file) return;
+        let reading = true;
         try {
-            await bridge.checkSnapshot(await file.text());
-            toast(
-                "Air75 V1 file integrity and reconstruction checked offline. Device state unverified. Nothing applied.",
-                "success",
-                8000,
-            );
+            const text = await file.text();
+            reading = false;
+            await bridge.checkSnapshot(text);
+            toast(copy.snapshotChecked, "success", 8000);
         } catch (err) {
-            showErrorPanel("Snapshot check failed", err.message);
+            showErrorPanel(
+                copy.snapshotCheckFailed,
+                reading
+                    ? copy.snapshotRead
+                    : fileProblem(err, copy.snapshotFormat),
+            );
         }
     };
     input.click();
@@ -1204,11 +1206,13 @@ function openProfilePreview() {
                 results.textContent = labels.pending;
                 const choice = brackets.value || undefined;
                 const comparison = strategy.value;
+                let reading = true;
                 try {
                     const [snapshotText, profileText] = await Promise.all([
                         snapshotFile.text(),
                         profileFile.text(),
                     ]);
+                    reading = false;
                     const changes = await bridge.compareProfileFiles(
                         snapshotText,
                         profileText,
@@ -1231,7 +1235,7 @@ function openProfilePreview() {
                     results.textContent =
                         err instanceof bridge.AmbiguousBracketsError
                             ? labels.ambiguous
-                            : `${labels.failed} ${err.message}`;
+                            : `${labels.failed} ${(reading ? copy.comparisonRead : fileProblem(err, copy.yamlProfile))[labels === compareWords.ru ? 1 : 0]}`;
                 }
             }),
         );
@@ -1433,33 +1437,39 @@ function downloadText(filename, string, type) {
 }
 
 function saveConfigFile() {
-    downloadYaml("nuphy-legacy.yml", window.config.marshall());
+    try {
+        downloadYaml("nuphy-legacy.yml", window.config.marshall());
+        toast(copy.saved, "success");
+    } catch {
+        showErrorPanel(copy.saveFailed, copy.downloadProblem);
+    }
 }
 
 async function exportRemaps() {
     if (window.keyboardInfo === null) {
-        toast("Connect a keyboard first.", "warning");
+        toast(copy.connectFirst, "warning");
         return;
     }
     const token = bridge.currentSession();
+    let downloading = false;
     try {
         let current = await bridge.readCurrentRemaps();
         if (token !== bridge.currentSession()) return;
         if (current === null) {
-            toast("The keyboard was unplugged.", "warning");
+            toast(copy.unplugged, "warning");
             return;
         }
         let kind = window.keyboardInfo.kind.toLowerCase();
         let date = new Date().toISOString().slice(0, 10);
+        downloading = true;
         downloadYaml(`${kind}-remaps-${date}.yml`, current);
-        toast(
-            "Exported named remaps only. This file may omit settings and cannot restore lighting.",
-            "warning",
-            8000,
-        );
+        toast(copy.remapsExported, "warning", 8000);
     } catch (err) {
         if (token === bridge.currentSession())
-            showErrorPanel("Export failed", err.message);
+            showErrorPanel(
+                copy.exportFailed,
+                downloading ? copy.downloadProblem : keyboardProblem(err),
+            );
     }
 }
 
@@ -1633,9 +1643,13 @@ function renderToolbar() {
     toolbar.appendChild(
         n("div", (group) => {
             group.className = "toolbar-group toolbar-actions";
-            group.appendChild(
-                editorButton("Presets", "Пресеты", openPresetsPanel),
+            const presets = editorButton(
+                "Presets",
+                "Пресеты",
+                openPresetsPanel,
             );
+            presets.id = "presets-opener";
+            group.appendChild(presets);
             group.appendChild(
                 editorButton("Lighting", "Подсветка", openLightingPanel),
             );
@@ -1700,9 +1714,11 @@ function layoutKeyIDs(kind, mode) {
 
 function openPresetsPanel() {
     if (window.keyboardInfo === null) {
-        toast("Connect a keyboard first.", "warning");
+        toast(copy.connectFirst, "warning");
         return;
     }
+    const session = bridge.currentSession();
+    let closePresets;
     let groups = usableGroups(PRESET_GROUPS, {
         keys: layoutKeyIDs(window.keyboardInfo.kind, "win"),
         mackeys: layoutKeyIDs(window.keyboardInfo.kind, "mac"),
@@ -1711,10 +1727,12 @@ function openPresetsPanel() {
     let body;
     // Rebuilt after every click: applying a preset can change which option is
     // active in *other* groups too (they can share keys).
-    let renderGroups = () => {
+    let renderGroups = (focusGroup, focusOption) => {
         body.innerHTML = "";
+        let nextFocus;
         let config = window.config.marshall();
         for (let group of groups) {
+            const words = presetCopy(group);
             let active = activeOptionID(group, config);
             let activeOption = group.options.find(
                 (option) => option.id === active,
@@ -1722,13 +1740,14 @@ function openPresetsPanel() {
             body.appendChild(
                 n("div", (section) => {
                     section.className = "preset-group";
+                    section.setAttribute("data-preset-group", group.id);
                     section.appendChild(
-                        n("label", (l) => (l.textContent = group.label)),
+                        n("label", (l) => localizedText(l, ...words.title)),
                     );
                     section.appendChild(
                         n("p", (p) => {
                             p.className = "preset-hint";
-                            p.textContent = group.hint;
+                            localizedText(p, ...words.hint);
                         }),
                     );
                     section.appendChild(
@@ -1742,10 +1761,34 @@ function openPresetsPanel() {
                                             option.id === active
                                                 ? "preset-option selected"
                                                 : "preset-option";
-                                        item.textContent = option.label;
+                                        item.setAttribute(
+                                            "data-preset-option",
+                                            option.id,
+                                        );
+                                        item.setAttribute(
+                                            "aria-pressed",
+                                            String(option.id === active),
+                                        );
+                                        localizedText(
+                                            item,
+                                            ...presetCopy(group, option).title,
+                                        );
+                                        if (
+                                            group.id === focusGroup &&
+                                            option.id === focusOption
+                                        )
+                                            nextFocus = item;
                                         item.onclick = () => {
+                                            if (
+                                                bridge.currentSession() !==
+                                                    session ||
+                                                window.keyboardInfo === null
+                                            ) {
+                                                closePresets();
+                                                return;
+                                            }
                                             applyPreset(group, option.id);
-                                            renderGroups();
+                                            renderGroups(group.id, option.id);
                                         };
                                     }),
                                 );
@@ -1755,42 +1798,50 @@ function openPresetsPanel() {
                     section.appendChild(
                         n("p", (p) => {
                             p.className = "preset-detail";
-                            p.textContent = activeOption
-                                ? activeOption.hint
-                                : "Custom — these keys are mapped by hand, pick an option to replace that.";
+                            localizedText(
+                                p,
+                                ...(activeOption
+                                    ? presetCopy(group, activeOption).hint
+                                    : copy.customPreset),
+                            );
                         }),
                     );
                 }),
             );
         }
+        nextFocus?.focus({ preventScroll: true });
     };
 
-    let overlay = modal((card, close) => {
-        card.appendChild(
-            n("h3", (h) => localizedText(h, "Presets", "Пресеты")),
-        );
-        card.appendChild(
-            n("p", (p) => {
-                p.className = "lighting-note";
-                localizedText(
-                    p,
-                    "Presets edit your local Windows and Mac keymaps. Save a YAML file to keep your changes.",
-                    "Пресеты меняют локальные раскладки Windows и Mac. Сохрани файл YAML, чтобы не потерять изменения.",
-                );
-            }),
-        );
-        card.appendChild(
-            n("div", (e) => {
-                body = e;
-            }),
-        );
-        card.appendChild(
-            n("p", (buttons) => {
-                buttons.className = "modal-buttons";
-                buttons.appendChild(button("Close", close));
-            }),
-        );
-    });
+    let overlay = modal(
+        (card, close) => {
+            closePresets = close;
+            card.appendChild(
+                n("h3", (h) => localizedText(h, "Presets", "Пресеты")),
+            );
+            card.appendChild(
+                n("p", (p) => {
+                    p.className = "lighting-note";
+                    localizedText(
+                        p,
+                        "Presets edit your local Windows and Mac keymaps. Save a YAML file to keep your changes.",
+                        "Пресеты меняют локальные раскладки Windows и Mac. Сохрани файл YAML, чтобы не потерять изменения.",
+                    );
+                }),
+            );
+            card.appendChild(
+                n("div", (e) => {
+                    body = e;
+                }),
+            );
+            card.appendChild(
+                n("p", (buttons) => {
+                    buttons.className = "modal-buttons";
+                    buttons.appendChild(editorButton(...copy.close, close));
+                }),
+            );
+        },
+        () => g("#presets-opener")?.focus({ preventScroll: true }),
+    );
 
     renderGroups();
     return overlay;
