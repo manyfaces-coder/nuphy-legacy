@@ -359,6 +359,12 @@ p {
     height: 55px;
 }
 
+.keyboard > button.key {
+    appearance: none;
+    border: 0;
+    font: inherit;
+}
+
 .keyboard > .key > span {
     padding: 0;
 }
@@ -376,6 +382,12 @@ p {
     box-shadow:
         inset 0 0 0 3px var(--mint),
         0 0 8px var(--mint);
+}
+
+.keyboard > button.key:focus-visible {
+    outline: 3px solid var(--white);
+    outline-offset: -4px;
+    box-shadow: inset 0 0 0 5px var(--darker-bg);
 }
 
 .remap-badge {
@@ -945,4 +957,98 @@ p {
     box-sizing: border-box;
     resize: vertical;
     margin: 0.5rem 0;
+}
+
+/* Offline Air75 reference; native dialog keeps focus inside while open. */
+.air75-guide {
+    box-sizing: border-box;
+    width: min(36rem, calc(100% - 1.5rem));
+    max-height: 85vh;
+    max-height: 85dvh;
+    overflow-y: auto;
+    color: var(--white);
+    background: var(--dark-bg);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: clamp(0.8rem, 4vw, 1.5rem);
+    text-align: left;
+}
+
+.air75-guide::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+
+.air75-guide-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.air75-guide-header h2 {
+    margin: 0;
+}
+
+.air75-guide-filter {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.air75-guide-filter input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.6rem;
+    font: inherit;
+}
+
+.air75-guide-list {
+    padding-left: 1.4rem;
+    line-height: 1.5;
+}
+
+.air75-guide-list kbd {
+    display: inline-block;
+    margin-inline-start: 0.45rem;
+    padding: 0 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 0.25rem;
+}
+
+.air75-guide-list p {
+    margin: 0.15rem 0 0.65rem;
+}
+
+.air75-guide a {
+    color: var(--mint);
+    overflow-wrap: anywhere;
+}
+
+/* The same native language control is reachable inside the guide dialog. */
+.ui-language {
+    max-width: 100%;
+    padding: 0.35rem 0.45rem;
+    color: var(--white);
+    background: var(--dark-bg);
+    border: 1px solid var(--gray);
+    border-radius: 0.4rem;
+    font: inherit;
+}
+
+.ui-language:focus-visible {
+    outline: 2px solid var(--mint);
+    outline-offset: 2px;
+}
+
+@media (max-width: 35rem) {
+    .app-header,
+    .header-right {
+        flex-wrap: wrap;
+        gap: 0.6rem;
+    }
+
+    .app-header {
+        padding-inline: 0.75rem;
+    }
 }

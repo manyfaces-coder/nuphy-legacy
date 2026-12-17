@@ -32,6 +32,14 @@ import {
     usableGroups,
 } from "./presets.js";
 import { g, n } from "./tinydom.js";
+import { air75GuideTitle, openAir75Guide } from "./air75Guide.js";
+import {
+    applyDocumentLanguage,
+    bindLanguage,
+    language,
+    languageSelect,
+    localizedText,
+} from "./uiLanguage.js";
 
 // --- state --------------------------------------------------------------
 
@@ -90,6 +98,7 @@ window.unsafe = false;
 window.config = new Config();
 // Named entries from the initial read, used to compare local edits.
 window.deviceState = { keys: {}, mackeys: {} };
+const keyTabStop = { win: null, mac: null };
 
 function modifierLabel(modifierID) {
     let modifier = modifiers[modifierID];
@@ -109,6 +118,21 @@ function button(label, onclick, className = "button") {
         e.innerHTML = label;
         e.onclick = onclick;
     });
+}
+
+function languageButton(getLabel, action, className) {
+    const control = button("", action, className);
+    return bindLanguage(control, (locale) => {
+        control.textContent = getLabel(locale);
+    });
+}
+
+function editorButton(en, ru, action, className) {
+    return languageButton(
+        (locale) => (locale === "ru" ? ru : en),
+        action,
+        className,
+    );
 }
 
 function toast(message, kind = "info", timeout = 4000) {
@@ -378,7 +402,11 @@ function openKeycodePicker(alt) {
             groupsContainer.appendChild(
                 n("p", (p) => {
                     p.className = "picker-empty";
-                    p.innerHTML = "No keycode matches.";
+                    localizedText(
+                        p,
+                        "No keycode matches.",
+                        "Подходящих кодов клавиш нет.",
+                    );
                 }),
             );
         }
@@ -390,7 +418,14 @@ function openKeycodePicker(alt) {
             n("input", (input) => {
                 input.className = "picker-search";
                 input.setAttribute("type", "search");
-                input.setAttribute("placeholder", "Search keycodes…");
+                bindLanguage(input, (locale) =>
+                    input.setAttribute(
+                        "placeholder",
+                        locale === "ru"
+                            ? "Поиск по кодам клавиш…"
+                            : "Search keycodes…",
+                    ),
+                );
                 input.oninput = () => renderGroups(input.value);
                 input.onkeydown = (ev) => {
                     if (ev.key === "Escape") {
@@ -528,6 +563,7 @@ async function connectKeyboard(event) {
         // Publish a new editor session only after both reads complete.
         window.keyboardInfo = current ? info : null;
         window.currentKey = null;
+        keyTabStop.win = keyTabStop.mac = null;
         window.deviceState = current ?? { keys: {}, mackeys: {} };
         window.config.unmarshall(structuredClone(window.deviceState));
     } catch (err) {
@@ -542,11 +578,16 @@ async function connectKeyboard(event) {
     render();
 }
 
-function disabledWriteButton(label) {
-    const control = button(label, null, "button primary");
+function disabledWriteButton(en, ru = en) {
+    const control = button("", null, "button primary");
     control.disabled = true;
-    control.title = bridge.WRITES_DISABLED;
-    return control;
+    return bindLanguage(control, (locale) => {
+        control.textContent = locale === "ru" ? ru : en;
+        control.title =
+            locale === "ru"
+                ? "Запись настроек на клавиатуру отключена."
+                : bridge.WRITES_DISABLED;
+    });
 }
 
 function revertChanges() {
@@ -775,7 +816,7 @@ const compareWords = {
 };
 
 function isRussian() {
-    return navigator.language?.toLowerCase().startsWith("ru");
+    return language() === "ru";
 }
 
 function previewLabels() {
@@ -1322,10 +1363,15 @@ function renderStatus() {
     pill.appendChild(n("span", (dot) => (dot.className = "status-dot")));
     pill.appendChild(
         n("span", (label) => {
-            label.innerHTML = connected
-                ? window.keyboardInfo.kind
-                : "Not connected";
+            if (connected) label.textContent = window.keyboardInfo.kind;
+            else localizedText(label, "Not connected", "Не подключена");
         }),
+    );
+}
+
+function guideButton() {
+    return languageButton(air75GuideTitle, (event) =>
+        openAir75Guide(event.currentTarget),
     );
 }
 
@@ -1341,25 +1387,50 @@ function renderOnboarding() {
             );
             card.appendChild(
                 n("h2", (h) => {
-                    h.innerHTML = supported
-                        ? "Connect your Air75 V1"
-                        : "Offline snapshot check";
+                    localizedText(
+                        h,
+                        supported
+                            ? "Connect your Air75 V1"
+                            : "Offline snapshot check",
+                        supported
+                            ? "Подключи Air75 V1"
+                            : "Офлайн-проверка снимка",
+                    );
                 }),
             );
             card.appendChild(
                 n("p", (p) => {
                     p.className = "onboarding-text";
-                    p.innerHTML = supported
-                        ? "Check a keymap snapshot offline or connect over USB to read keymaps and edit local profiles. Writes are disabled."
-                        : "Check a snapshot without a keyboard. Connecting a keyboard requires a browser with WebHID.";
+                    localizedText(
+                        p,
+                        supported
+                            ? "Check a keymap snapshot offline or connect over USB to read keymaps and edit local profiles. Writes are disabled."
+                            : "Check a snapshot without a keyboard. Connecting a keyboard requires a browser with WebHID.",
+                        supported
+                            ? "Проверь снимок раскладок без клавиатуры или подключи её по USB, чтобы прочитать раскладки и редактировать профиль. Запись отключена."
+                            : "Снимок можно проверить без клавиатуры. Для подключения нужен браузер с WebHID.",
+                    );
                 }),
             );
-            card.appendChild(button("Check snapshot", pickSnapshot));
-            card.appendChild(button(previewLabels().open, openProfilePreview));
+            card.appendChild(
+                editorButton(
+                    "Check snapshot",
+                    "Проверить снимок",
+                    pickSnapshot,
+                ),
+            );
+            card.appendChild(
+                languageButton(
+                    (locale) => compareWords[locale].open,
+                    openProfilePreview,
+                ),
+            );
+            card.appendChild(guideButton());
             if (supported) {
                 card.appendChild(
-                    button(
+                    editorButton(
                         "Connect keyboard",
+                        "Подключить клавиатуру",
                         connectKeyboard,
                         "button primary large",
                     ),
@@ -1367,8 +1438,11 @@ function renderOnboarding() {
                 card.appendChild(
                     n("p", (p) => {
                         p.className = "onboarding-note";
-                        p.innerHTML =
-                            "YAML exports may omit settings. They are not full backups.";
+                        localizedText(
+                            p,
+                            "YAML exports may omit settings. They are not full backups.",
+                            "Файл YAML может содержать не все настройки. Для резервной копии используй снимок раскладок.",
+                        );
                     }),
                 );
             }
@@ -1407,7 +1481,7 @@ function renderToolbar() {
             group.appendChild(
                 n("span", (l) => {
                     l.className = "toolbar-label";
-                    l.innerHTML = "Editing";
+                    localizedText(l, "Editing", "Редактирование");
                 }),
             );
             group.appendChild(
@@ -1430,17 +1504,50 @@ function renderToolbar() {
     toolbar.appendChild(
         n("div", (group) => {
             group.className = "toolbar-group toolbar-actions";
-            group.appendChild(button("Presets", openPresetsPanel));
-            group.appendChild(button("Lighting", openLightingPanel));
-            group.appendChild(button("Open", pickConfigFile));
-            group.appendChild(button("Save", saveConfigFile));
-            group.appendChild(button("Export remaps", exportRemaps));
-            group.appendChild(button("Export snapshot", exportSnapshot));
             group.appendChild(
-                button(diagnosticLabels().open, openReadDiagnostics),
+                editorButton("Presets", "Пресеты", openPresetsPanel),
             );
-            group.appendChild(button("Check snapshot", pickSnapshot));
-            group.appendChild(button(previewLabels().open, openProfilePreview));
+            group.appendChild(
+                editorButton("Lighting", "Подсветка", openLightingPanel),
+            );
+            group.appendChild(editorButton("Open", "Открыть", pickConfigFile));
+            group.appendChild(
+                editorButton("Save", "Сохранить", saveConfigFile),
+            );
+            group.appendChild(
+                editorButton(
+                    "Export remaps",
+                    "Экспорт переназначений",
+                    exportRemaps,
+                ),
+            );
+            group.appendChild(
+                editorButton(
+                    "Export snapshot",
+                    "Экспорт снимка",
+                    exportSnapshot,
+                ),
+            );
+            group.appendChild(
+                languageButton(
+                    (locale) => diagnosticWords[locale].open,
+                    openReadDiagnostics,
+                ),
+            );
+            group.appendChild(
+                editorButton(
+                    "Check snapshot",
+                    "Проверить снимок",
+                    pickSnapshot,
+                ),
+            );
+            group.appendChild(
+                languageButton(
+                    (locale) => compareWords[locale].open,
+                    openProfilePreview,
+                ),
+            );
+            group.appendChild(guideButton());
         }),
     );
 }
@@ -1530,12 +1637,17 @@ function openPresetsPanel() {
     };
 
     let overlay = modal((card, close) => {
-        card.appendChild(n("h3", (h) => (h.textContent = "Presets")));
+        card.appendChild(
+            n("h3", (h) => localizedText(h, "Presets", "Пресеты")),
+        );
         card.appendChild(
             n("p", (p) => {
                 p.className = "lighting-note";
-                p.textContent =
-                    "Presets edit your local Windows and Mac keymaps. Save a YAML file to keep your changes.";
+                localizedText(
+                    p,
+                    "Presets edit your local Windows and Mac keymaps. Save a YAML file to keep your changes.",
+                    "Пресеты меняют локальные раскладки Windows и Mac. Сохрани файл YAML, чтобы не потерять изменения.",
+                );
             }),
         );
         card.appendChild(
@@ -1571,12 +1683,17 @@ function openLightingPanel() {
     }
     let selectedEffectId = LIGHTING_EFFECTS[0].id;
     let overlay = modal((card, close) => {
-        card.appendChild(n("h3", (h) => (h.textContent = "Backlight")));
+        card.appendChild(
+            n("h3", (h) => localizedText(h, "Backlight", "Подсветка")),
+        );
         card.appendChild(
             n("p", (p) => {
                 p.className = "lighting-note";
-                p.textContent =
-                    "Experimental settings. Lighting writes are disabled.";
+                localizedText(
+                    p,
+                    "Experimental settings. Lighting writes are disabled.",
+                    "Экспериментальные настройки. Запись подсветки отключена.",
+                );
             }),
         );
         let colorRow;
@@ -1588,7 +1705,7 @@ function openLightingPanel() {
             n("div", (section) => {
                 section.className = "lighting-effect-section";
                 section.appendChild(
-                    n("label", (l) => (l.textContent = "Effect")),
+                    n("label", (l) => localizedText(l, "Effect", "Эффект")),
                 );
                 section.appendChild(
                     n("div", (grid) => {
@@ -1627,7 +1744,9 @@ function openLightingPanel() {
             n("div", (row) => {
                 colorRow = row;
                 row.className = "lighting-row";
-                row.appendChild(n("label", (l) => (l.textContent = "Colour")));
+                row.appendChild(
+                    n("label", (l) => localizedText(l, "Colour", "Цвет")),
+                );
                 row.appendChild(
                     n("input", (e) => {
                         e.setAttribute("type", "color");
@@ -1643,11 +1762,70 @@ function openLightingPanel() {
             n("p", (buttons) => {
                 buttons.className = "modal-buttons";
                 buttons.appendChild(button("Close", close));
-                buttons.appendChild(disabledWriteButton("Apply"));
+                buttons.appendChild(disabledWriteButton("Apply", "Применить"));
             }),
         );
     });
     return overlay;
+}
+
+// A roving tab stop on editable keycaps. Use the rendered key geometry,
+// not the encoded keymap indices, to find the closest key in an adjacent row.
+function adjacentKeycap(rows, cell, direction) {
+    const row = rows[cell.row];
+    const index = row.indexOf(cell);
+    if (direction === "ArrowLeft") return row[index - 1];
+    if (direction === "ArrowRight") return row[index + 1];
+    if (direction === "Home") return row[0];
+    if (direction === "End") return row[row.length - 1];
+    const step = direction === "ArrowUp" ? -1 : 1;
+    const center = (cell.start + cell.end) / 2;
+    for (let i = cell.row + step; i >= 0 && i < rows.length; i += step) {
+        let closest;
+        let distance = Infinity;
+        for (const candidate of rows[i]) {
+            const gap = Math.abs(
+                (candidate.start + candidate.end) / 2 - center,
+            );
+            if (gap < distance) {
+                closest = candidate;
+                distance = gap;
+            }
+        }
+        if (closest) return closest;
+    }
+}
+
+function describeKeycapRemap(entry, mode) {
+    if (typeof entry === "string") return formatPreviewKey(entry, mode);
+    if (Object.hasOwn(entry, "raw")) return formatRemapEntry(entry);
+    return [
+        ...(entry.modifiers ?? []).map(modifierLabel),
+        formatPreviewKey(entry.key, mode),
+    ].join(" + ");
+}
+
+function paintKeycapLabel(node, key, regular, alternate, selected, mode) {
+    node.setAttribute("aria-pressed", String(selected));
+    bindLanguage(node, (locale) => {
+        const descriptions = [key.name];
+        if (regular) {
+            const label = locale === "ru" ? "Переназначена" : "Remapped";
+            descriptions.push(
+                `${label}: ${describeKeycapRemap(regular, mode)}`,
+            );
+        }
+        if (alternate) {
+            const label =
+                locale === "ru"
+                    ? "Переназначен дополнительный слой"
+                    : "Alternate layer remapped";
+            descriptions.push(
+                `${label}: ${key.altName} → ${describeKeycapRemap(alternate, mode)}`,
+            );
+        }
+        node.setAttribute("aria-label", descriptions.join(". "));
+    });
 }
 
 function renderKeyboard() {
@@ -1658,14 +1836,38 @@ function renderKeyboard() {
     container.appendChild(
         n("div", (e) => {
             e.className = "keyboard card";
-            let layout = keyboard.getLayout(window.mode);
+            const mode = window.mode;
+            const layout = keyboard.getLayout(mode);
+            const rows = layout.map(() => []);
+            const preferred = keyTabStop[mode] ?? window.currentKey?.id;
+            let tabCell;
+            const setTabCell = (cell) => {
+                if (tabCell) tabCell.node.tabIndex = -1;
+                cell.node.tabIndex = 0;
+                tabCell = cell;
+                keyTabStop[mode] = cell.node.id;
+            };
+            e.setAttribute("role", "group");
+            e.setAttribute("aria-describedby", "keycap-navigation-help");
+            bindLanguage(e, (locale) =>
+                e.setAttribute(
+                    "aria-label",
+                    locale === "ru"
+                        ? "Раскладка клавиатуры"
+                        : "Keyboard layout",
+                ),
+            );
             for (let currentRow in layout) {
                 currentRow = Number(currentRow);
                 let row = layout[currentRow];
                 let currentColumn = 1;
                 for (let key of row) {
+                    const spacer = key.id === "__spacer";
+                    // Protected Fn keeps its existing pointer behavior, but
+                    // never becomes a keyboard stop or activation shortcut.
+                    const editable = key.remappable && !spacer;
                     e.appendChild(
-                        n("div", (e) => {
+                        n(editable ? "button" : "div", (e) => {
                             e.id = key.id;
                             let width = key.width * 4;
                             let color = `var(--${key.color})`;
@@ -1674,16 +1876,16 @@ function renderKeyboard() {
                                     ? "var(--gray)"
                                     : "var(--white)";
                             let className = "key";
-                            let remapEntry =
-                                remap[key.id] ??
-                                (key.altID ? remap[key.altID] : null);
+                            const regular = remap[key.id];
+                            const alternate = key.altID
+                                ? remap[key.altID]
+                                : null;
+                            let remapEntry = regular ?? alternate;
+                            const selected = window.currentKey?.id === key.id;
                             if (remapEntry ?? false) {
                                 className += " modified";
                             }
-                            if (
-                                window.currentKey &&
-                                window.currentKey.id === key.id
-                            ) {
+                            if (selected) {
                                 className += " selected";
                             }
                             if (key.altLabel) {
@@ -1696,10 +1898,57 @@ function renderKeyboard() {
                                 grid-column-end: ${currentColumn + width};
                                 grid-row-start: ${currentRow + 1};
                                 grid-row-end: ${currentRow + 1};
-                                ${e.id == "__spacer" ? "display: none;" : ""}
+                                ${spacer ? "display: none;" : ""}
                             `;
-                            e.onclick = onClickKey;
-                            e.setAttribute("data", JSON.stringify(key));
+                            if (spacer) {
+                                e.setAttribute("aria-hidden", "true");
+                            } else {
+                                e.onclick = onClickKey;
+                                e.setAttribute("data", JSON.stringify(key));
+                            }
+                            if (editable) {
+                                e.type = "button";
+                                e.tabIndex = -1;
+                                paintKeycapLabel(
+                                    e,
+                                    key,
+                                    regular,
+                                    alternate,
+                                    selected,
+                                    mode,
+                                );
+                                const cell = {
+                                    node: e,
+                                    row: currentRow,
+                                    start: currentColumn,
+                                    end: currentColumn + width,
+                                };
+                                rows[currentRow].push(cell);
+                                e.onfocus = () => setTabCell(cell);
+                                e.onkeydown = (event) => {
+                                    if (
+                                        window.captureCleanup ||
+                                        event.altKey ||
+                                        event.ctrlKey ||
+                                        event.metaKey ||
+                                        ![
+                                            "ArrowLeft",
+                                            "ArrowRight",
+                                            "ArrowUp",
+                                            "ArrowDown",
+                                            "Home",
+                                            "End",
+                                        ].includes(event.key)
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    adjacentKeycap(
+                                        rows,
+                                        cell,
+                                        event.key,
+                                    )?.node.focus();
+                                };
+                            }
                             currentColumn += width;
                             e.appendChild(
                                 n("span", (e) => {
@@ -1725,13 +1974,19 @@ function renderKeyboard() {
                     );
                 }
             }
+            const cells = rows.flat();
+            const initial =
+                cells.find((cell) => cell.node.id === preferred) ?? cells[0];
+            if (initial) setTabCell(initial);
         }),
     );
 
-    g(".keyboard-caption").innerHTML =
-        "Editing the <b>" +
-        (window.mode === "mac" ? "Mac" : "Windows") +
-        "</b> keymap — the one that's live depends on the keyboard's physical side switch.";
+    const modeLabel = window.mode === "mac" ? "Mac" : "Windows";
+    localizedText(
+        g(".keyboard-caption"),
+        `Editing the ${modeLabel} keymap. Its physical switch selects the active mode. Tab enters the keys, arrows move, and Enter or Space selects.`,
+        `Редактируется раскладка ${modeLabel}. Активный режим задаёт переключатель на клавиатуре. Tab переводит фокус на клавиши, стрелки перемещают его, Enter или пробел выбирают клавишу.`,
+    );
 }
 
 function renderKeyEditor(container, key, alt) {
@@ -1782,12 +2037,21 @@ function renderKeyEditor(container, key, alt) {
                             String(currentRemap.raw),
                         );
                         pickerButton.textContent = rawLabel;
-                        pickerButton.title =
-                            "Raw value — choose a keycode to replace it";
+                        bindLanguage(pickerButton, (locale) => {
+                            pickerButton.title =
+                                locale === "ru"
+                                    ? "Сырое значение. Выбери код клавиши, чтобы заменить его"
+                                    : "Raw value — choose a keycode to replace it";
+                        });
                     } else {
                         pickerButton.setAttribute("data-value", value);
                         pickerButton.textContent = keycodeLabel(value);
-                        pickerButton.title = "Choose a keycode";
+                        bindLanguage(pickerButton, (locale) => {
+                            pickerButton.title =
+                                locale === "ru"
+                                    ? "Выбрать код клавиши"
+                                    : "Choose a keycode";
+                        });
                     }
                     pickerButton.onclick = () => openKeycodePicker(alt);
                 }),
@@ -1796,7 +2060,12 @@ function renderKeyEditor(container, key, alt) {
                 n("button", (captureButton) => {
                     captureButton.className = "icon-button";
                     captureButton.innerHTML = "⌨";
-                    captureButton.title = "Press a key to capture";
+                    bindLanguage(captureButton, (locale) => {
+                        captureButton.title =
+                            locale === "ru"
+                                ? "Нажми клавишу для выбора"
+                                : "Press a key to capture";
+                    });
                     captureButton.onclick = () =>
                         startKeyCapture(alt, captureButton);
                 }),
@@ -1829,12 +2098,11 @@ function renderKeyEditor(container, key, alt) {
 }
 
 function remapResetButton(key, id, name, alt) {
-    const labels = isRussian() ? resetWords.ru : resetWords.en;
     const mode = window.mode;
     const session = bridge.currentSession();
     const removal = window.config.resetUndo;
     const canUndo = removal?.mode === mode && removal.id === id;
-    const control = button(canUndo ? labels.undo : labels.clear, () => {
+    const control = button("", () => {
         if (
             window.keyboardInfo === null ||
             window.mode !== mode ||
@@ -1852,11 +2120,13 @@ function remapResetButton(key, id, name, alt) {
     control.id = alt ? "editor-reset-alt" : "editor-reset";
     control.disabled =
         !canUndo && !Object.hasOwn(window.config.getRemap(mode), id);
-    control.title = canUndo ? labels.removed : labels.help;
-    control.setAttribute(
-        "aria-label",
-        `${canUndo ? labels.undo : labels.clear}: ${name}`,
-    );
+    bindLanguage(control, (locale) => {
+        const labels = resetWords[locale];
+        const title = canUndo ? labels.undo : labels.clear;
+        control.innerHTML = title;
+        control.title = canUndo ? labels.removed : labels.help;
+        control.setAttribute("aria-label", `${title}: ${name}`);
+    });
     return control;
 }
 
@@ -1870,8 +2140,11 @@ function renderEditor() {
         container.appendChild(
             n("div", (e) => {
                 e.className = "editor-hint card";
-                e.innerHTML =
-                    "Click a key to edit the local profile. Use <b>Save</b> to download your changes.";
+                localizedText(
+                    e,
+                    "Click a key to edit the local profile. Use Save to download your changes.",
+                    "Нажми на клавишу, чтобы изменить локальный профиль. Чтобы скачать изменения, нажми «Сохранить».",
+                );
             }),
         );
         return;
@@ -1880,7 +2153,11 @@ function renderEditor() {
         container.appendChild(
             n("div", (e) => {
                 e.className = "editor-hint card";
-                e.innerHTML = `The <b>${key.name}</b> key cannot be remapped.`;
+                localizedText(
+                    e,
+                    `The ${key.name} key cannot be remapped.`,
+                    `Клавишу ${key.name} нельзя переназначить.`,
+                );
             }),
         );
         return;
@@ -1897,7 +2174,6 @@ function renderEditor() {
                 renderKeyEditor(card, key, true);
             }
             if (key.remappable) {
-                const labels = isRussian() ? resetWords.ru : resetWords.en;
                 const removal = window.config.resetUndo;
                 const removedHere =
                     removal?.mode === window.mode &&
@@ -1906,9 +2182,12 @@ function renderEditor() {
                     n("p", (p) => {
                         p.className = "editor-reset-note";
                         p.setAttribute("aria-live", "polite");
-                        p.textContent = removedHere
-                            ? labels.removed
-                            : labels.help;
+                        const field = removedHere ? "removed" : "help";
+                        localizedText(
+                            p,
+                            resetWords.en[field],
+                            resetWords.ru[field],
+                        );
                     }),
                 );
             }
@@ -1924,19 +2203,28 @@ function renderActionBar() {
     bar.appendChild(
         n("span", (status) => {
             status.className = count > 0 ? "sync-status dirty" : "sync-status";
-            status.innerHTML =
+            localizedText(
+                status,
                 count === 0
                     ? "Read-only · YAML exports may be incomplete"
-                    : `Read-only · ${count} local change${count > 1 ? "s" : ""}`;
+                    : `Read-only · ${count} local change${count > 1 ? "s" : ""}`,
+                count === 0
+                    ? "Только чтение · YAML может быть неполным"
+                    : `Только чтение · Изменений в черновике: ${count}`,
+            );
         }),
     );
     bar.appendChild(
         n("div", (group) => {
             group.className = "action-buttons";
-            let revert = button("Revert", revertChanges);
+            let revert = editorButton(
+                "Revert",
+                "Отменить правки",
+                revertChanges,
+            );
             revert.disabled = count === 0;
             group.appendChild(revert);
-            group.appendChild(disabledWriteButton("Write"));
+            group.appendChild(disabledWriteButton("Write", "Запись"));
         }),
     );
 }
@@ -2057,7 +2345,13 @@ function onClickModifier(event) {
 
 function onClickKey(event) {
     window.lastKey = window.currentKey;
-    window.currentKey = JSON.parse(event.currentTarget.getAttribute("data"));
+    const control = event.currentTarget;
+    window.currentKey = JSON.parse(control.getAttribute("data"));
+    const editable = window.currentKey.remappable;
+    const refocus =
+        editable && (document.activeElement === control || event.detail === 0);
+    const scrollLeft = g(".keyboard-container").scrollLeft;
+    if (editable) keyTabStop[window.mode] = window.currentKey.id;
     if (window.lastKey && window.lastKey.id == window.currentKey.id) {
         window.clickCount += 1;
     } else {
@@ -2072,6 +2366,10 @@ function onClickKey(event) {
         }
     }
     render();
+    if (refocus) {
+        g(".keyboard-container").scrollLeft = scrollLeft;
+        g(`#${window.currentKey.id}`)?.focus({ preventScroll: true });
+    }
 }
 
 function safetyOff(silent = false) {
@@ -2093,6 +2391,32 @@ function safetyOff(silent = false) {
 // is the ground truth once a keymap is written to the keyboard.
 function buildTestArea() {
     let readout;
+    let lastKey = null;
+    const renderReadout = (locale) => {
+        const ru = locale === "ru";
+        if (!lastKey) {
+            readout.textContent = ru ? "Последняя клавиша: —" : "Last key: —";
+            return;
+        }
+        readout.textContent = "";
+        readout.append(
+            document.createTextNode(ru ? "Символ: " : "Character: "),
+            n("b", (b) => {
+                b.textContent =
+                    lastKey.key === " "
+                        ? ru
+                            ? "пробел"
+                            : "space"
+                        : lastKey.key;
+            }),
+            document.createTextNode(
+                ru ? " · Позиция: " : " · Physical position: ",
+            ),
+            n("b", (b) => {
+                b.textContent = lastKey.code || "—";
+            }),
+        );
+    };
     return n("div", (card) => {
         card.className = "test-area card";
         card.appendChild(
@@ -2101,14 +2425,21 @@ function buildTestArea() {
                 headerRow.appendChild(
                     n("span", (l) => {
                         l.className = "test-label";
-                        l.innerHTML = "Try your keyboard";
+                        localizedText(
+                            l,
+                            "Try your keyboard",
+                            "Проверь клавиатуру",
+                        );
                     }),
                 );
                 headerRow.appendChild(
                     n("span", (hint) => {
                         hint.className = "test-hint";
-                        hint.innerHTML =
-                            "Type here to see current keyboard input. Local edits do not affect it.";
+                        localizedText(
+                            hint,
+                            "Type here to see current keyboard input. Local edits do not affect it.",
+                            "Введи текст, чтобы проверить клавиатуру. Изменения в черновике на ввод не влияют.",
+                        );
                     }),
                 );
             }),
@@ -2117,22 +2448,19 @@ function buildTestArea() {
             n("textarea", (ta) => {
                 ta.className = "test-input";
                 ta.setAttribute("rows", "3");
-                ta.setAttribute("placeholder", "Click here and type…");
+                bindLanguage(ta, (locale) =>
+                    ta.setAttribute(
+                        "placeholder",
+                        locale === "ru"
+                            ? "Введи текст…"
+                            : "Click here and type…",
+                    ),
+                );
                 ta.setAttribute("spellcheck", "false");
                 ta.onkeydown = (ev) => {
-                    // Build with textContent: ev.key is arbitrary text.
-                    readout.innerHTML = "";
-                    readout.append(
-                        document.createTextNode("character "),
-                        n(
-                            "b",
-                            (b) =>
-                                (b.textContent =
-                                    ev.key === " " ? "space" : ev.key),
-                        ),
-                        document.createTextNode(" · physical position "),
-                        n("b", (b) => (b.textContent = ev.code || "—")),
-                    );
+                    // Keep only the current observation, rendered as text.
+                    lastKey = { key: ev.key, code: ev.code };
+                    renderReadout(language());
                 };
             }),
         );
@@ -2140,7 +2468,7 @@ function buildTestArea() {
             n("p", (e) => {
                 readout = e;
                 e.className = "test-readout";
-                e.innerHTML = "Last key: —";
+                bindLanguage(e, renderReadout);
             }),
         );
     });
@@ -2149,6 +2477,7 @@ function buildTestArea() {
 // --- bootstrap ----------------------------------------------------------
 
 function main() {
+    applyDocumentLanguage();
     let app = g(".app");
     app.innerHTML = "";
 
@@ -2167,7 +2496,11 @@ function main() {
                     brand.appendChild(
                         n("span", (title) => {
                             title.className = "brand-title";
-                            title.textContent = "NuPhy Legacy · Unofficial";
+                            localizedText(
+                                title,
+                                "NuPhy Legacy · Unofficial",
+                                "NuPhy Legacy · Неофициальное приложение",
+                            );
                         }),
                     );
                 }),
@@ -2175,15 +2508,18 @@ function main() {
             header.appendChild(
                 n("div", (right) => {
                     right.className = "header-right";
+                    right.appendChild(languageSelect("app-language"));
                     right.appendChild(
                         n("a", (link) => {
                             link.className = "github-link";
                             link.href = "https://github.com/apelleti/nupsi";
                             link.target = "_blank";
                             link.rel = "noopener noreferrer";
-                            link.title =
-                                "View the upstream Nupsi project on GitHub";
-                            link.textContent = "Upstream Nupsi";
+                            localizedText(
+                                link,
+                                "Upstream Nupsi",
+                                "Исходный Nupsi",
+                            );
                         }),
                     );
                     right.appendChild(
@@ -2204,7 +2540,10 @@ function main() {
                 n("div", (e) => (e.className = "keyboard-container")),
             );
             workspace.appendChild(
-                n("p", (e) => (e.className = "keyboard-caption")),
+                n("p", (e) => {
+                    e.className = "keyboard-caption";
+                    e.id = "keycap-navigation-help";
+                }),
             );
             workspace.appendChild(
                 n("div", (e) => (e.className = "editor-container")),

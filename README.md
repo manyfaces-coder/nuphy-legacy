@@ -10,11 +10,11 @@ An unofficial, open-source configurator for legacy NuPhy keyboards. **NuPhy Lega
 
 | Status | Scope |
 |---|---|
-| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, per-key override removal and undo, YAML import and export, raw keymap snapshots and offline verification. The inherited interface is in English. |
+| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, per-key override removal and undo, YAML import and export, raw keymap snapshots and offline verification. The main editor and guide can switch between English and Russian without reloading. |
 | Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. On revision `e2a8abc`, the owner reported a wired Air75 V1 connection, JSON snapshot export, and a successful offline file check. Device writes and restore on that revision were not tested. |
 | Offline development only | Keymap write/readback [simulation](docs/reports/task-06.md). It is not connected to WebHID and does not enable writing to the keyboard. |
 | Experimental, disabled | Host RGB worked once and then failed repeatedly. Protocol encoders remain available for offline tests. |
-| Planned | Verified hardware restore and writes, original accessible UI, instant English/Russian switching, searchable offline guide without a keyboard, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
+| Planned | Verified hardware restore and writes, original accessible UI, complete localization, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
 
 Air60 and Halo75 data are inherited references. The application accepts only the Air75 identity. Browser and USB identifiers alone cannot establish a hardware revision or firmware version. No wireless or newer-model support is claimed.
 
@@ -22,6 +22,9 @@ Air60 and Halo75 data are inherited references. The application accepts only the
 
 The web editor requires a connected target keyboard and WebHID in a secure context such as HTTPS or localhost. Reads start only after **Connect keyboard**. Each read sends a short feature request. For hardware-free development, run the tests or use an environment without WebHID.
 
+- Choose **English** or **Русский** in the header to switch the main editor labels in place, or switch inside the guide while it is open. The default follows the browser. The selection does not reload the page, change drafts or touch the keyboard. Some inherited presets, effect names and diagnostic text remain in English.
+- **Air75 V1 Guide** is available before connecting a keyboard and in the connected editor. Search for a connection option or a built-in shortcut. The guide is bundled; only opening the [original NuPhy quick guide (PDF)](https://cdn.shopify.com/s/files/1/0268/7297/1373/files/NuPhy_Air75_Quick_Guide.pdf?v=1701332157) requires internet access. Its language follows the app selection.
+- In the connected editor, press **Tab** to reach the editable keycaps. The **arrow keys** move focus (Home/End jump to the ends of the row); **Enter** or **Space** selects a key, and **Tab** continues to the editor controls. Protected Fn and blank slots are skipped. This only edits a local profile.
 - **Export snapshot** reads both modes again and checks the data in memory before requesting a download of `air75-v1.keymap.json`. It preserves all 256 words per mode, including unnamed slots. It excludes local edits, RGB and firmware.
 - **Check snapshot** checks the saved JSON, SHA-256 digest and reconstruction of both payloads locally without connecting or applying anything. A correctly framed stale or wrong-mode response can pass. The file cannot prove the keyboard’s state. Use HTTPS or localhost for Web Crypto. Keep the file unchanged. See the [format and evidence limits](docs/reports/task-04.md).
 - **Preview changes** compares a saved JSON snapshot and a YAML profile locally. Save the draft to YAML first. Nothing is applied, downloaded or sent to the keyboard.

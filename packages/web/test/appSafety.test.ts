@@ -11,11 +11,19 @@ import {
 // Minimal DOM for the actual app callbacks. No browser or hardware access.
 function setup() {
     const nodes: HTMLElement[] = [];
+    let focused: HTMLElement | undefined;
     function element(tagName: string) {
         const attrs = new Map<string, string>();
         const node = {
             tagName,
+            ...(tagName === "input" ? { value: "" } : {}),
             style: {},
+            focus: vi.fn(() => {
+                focused = node;
+                node.onfocus?.call(node, {
+                    currentTarget: node,
+                } as unknown as FocusEvent);
+            }),
             appendChild: vi.fn(),
             append: vi.fn(),
             setAttribute: (name: string, value: string) =>
@@ -33,6 +41,17 @@ function setup() {
             },
             click: vi.fn(),
             remove: vi.fn(),
+            ...(tagName === "dialog"
+                ? {
+                      showModal: vi.fn(),
+                      close: vi.fn(() =>
+                          (node as HTMLDialogElement).onclose?.call(
+                              node as HTMLDialogElement,
+                              {} as Event,
+                          ),
+                      ),
+                  }
+                : {}),
         } as unknown as HTMLElement;
         nodes.push(node);
         return node;
@@ -43,7 +62,9 @@ function setup() {
         nodes.slice().reverse().find(match);
     const button = (label: string) =>
         latest(
-            (n) => n.tagName === "button" && n.innerHTML === label,
+            (n) =>
+                n.tagName === "button" &&
+                (n.innerHTML === label || n.textContent === label),
         ) as HTMLButtonElement;
     const click = (label: string) => {
         const target = button(label);
@@ -59,9 +80,12 @@ function setup() {
         } as unknown as PointerEvent);
     };
     let keydown!: (event: unknown) => void;
+    const dispatchCapture = (code: string) => {
+        keydown({ code, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    };
     const capture = (code: string) => {
         click("⌨");
-        keydown({ code, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+        dispatchCapture(code);
     };
     const doc = {
         addEventListener: (type: string, callback: typeof keydown) => {
@@ -69,6 +93,16 @@ function setup() {
         },
         removeEventListener: vi.fn(),
         body: element("body"),
+        documentElement: element("html"),
+        get activeElement() {
+            return focused;
+        },
+        querySelectorAll: (selector: string) => {
+            if (selector !== "[data-ui-language]") throw new Error(selector);
+            return nodes.filter(
+                (node) => node.getAttribute("data-ui-language") !== null,
+            );
+        },
         createElement: element,
         createTextNode: (text: string) => text,
         querySelector: (selector: string) =>
@@ -114,7 +148,9 @@ function setup() {
     };
     vi.stubGlobal("navigator", { hid });
     const loadProfile = async (text: string) => {
-        click("Open");
+        click(
+            button("Открыть")?.textContent === "Открыть" ? "Открыть" : "Open",
+        );
         const input = latest((n) => n.tagName === "input") as HTMLInputElement;
         Object.assign(input, { files: [{ text: async () => text }] });
         await input.onchange!.call(input, {} as Event);
@@ -122,6 +158,7 @@ function setup() {
     return {
         a,
         b,
+        doc,
         response,
         hid,
         click,
@@ -131,6 +168,7 @@ function setup() {
         byId,
         select,
         capture,
+        dispatchCapture,
         disconnect: () => disconnect({ device: a }),
         latest,
     };
@@ -654,7 +692,7 @@ it("does not remove a missing or protected override and never revives stale undo
     vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
     // @ts-expect-error The inherited editor is JavaScript.
     await import("../src/app.js");
-    await ui.click("Connect keyboard");
+    await ui.click("Подключить клавиатуру");
     await ui.loadProfile("keys: {capslock: esc, fn: {raw: 42}}");
     const initial = structuredClone(ui.state.config.marshall());
     ui.select("q");
@@ -721,7 +759,7 @@ it("explicitly reads both request orders and copies only sanitized equality clas
     await import("../src/app.js");
     expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
     expect(ui.button("Диагностика чтения")).toBeUndefined();
-    await ui.click("Connect keyboard");
+    await ui.click("Подключить клавиатуру");
     expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
     ui.click("Диагностика чтения");
     expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
@@ -772,7 +810,7 @@ it("explicitly reads both request orders and copies only sanitized equality clas
         [6],
         [6],
     ]);
-    expect(ui.button("Write").onclick).toBeNull();
+    expect(ui.button("Запись").onclick).toBeNull();
 });
 
 it("labels equal responses as unverified and does not start diagnostics twice", async () => {
@@ -965,7 +1003,7 @@ it("preserves the reverse order in a sanitized failure and does not try a second
     vi.stubGlobal("navigator", { language: "ru-RU", hid: ui.hid });
     // @ts-expect-error The inherited editor is JavaScript.
     await import("../src/app.js");
-    await ui.click("Connect keyboard");
+    await ui.click("Подключить клавиатуру");
     ui.click("Диагностика чтения");
     const startMac = ui.byId("read-diagnostic-start-mac") as HTMLInputElement;
     startMac.checked = true;
@@ -1090,7 +1128,7 @@ it.each(["cancelled", "malformed"])(
         // @ts-expect-error The inherited editor is JavaScript.
         await import("../src/app.js");
         const bridge = await import("../src/bridge.js");
-        await ui.click("Connect keyboard");
+        await ui.click("Подключить клавиатуру");
         ui.click("Диагностика чтения");
         const both = ui.byId("read-diagnostic-both") as HTMLInputElement;
         both.checked = true;
@@ -1144,3 +1182,393 @@ it.each(["cancelled", "malformed"])(
         }
     },
 );
+
+const guideTitle = (language: "en" | "ru") =>
+    language === "ru" ? "Справочник Air75 V1" : "Air75 V1 Guide";
+
+it.each(["en", "ru"] as const)(
+    "opens and filters the %s Air75 guide without WebHID or a network request",
+    async (language) => {
+        const ui = setup();
+        const fetch = vi.fn(() => {
+            throw new Error("The guide must not fetch");
+        });
+        vi.stubGlobal("navigator", { language });
+        vi.stubGlobal("fetch", fetch);
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        expect(ui.button("Connect keyboard")).toBeUndefined();
+        const opener = ui.button(guideTitle(language));
+        ui.click(guideTitle(language));
+        const guide = ui.latest(
+            (node) => node.tagName === "dialog",
+        ) as HTMLDialogElement;
+        const filter = ui.byId("air75-guide-search") as HTMLInputElement;
+        const status = ui.byId("air75-guide-status");
+        const list = ui.latest(
+            (node) => node.className === "air75-guide-list",
+        )!;
+        expect(guide.showModal).toHaveBeenCalledOnce();
+        expect(guide.getAttribute("aria-labelledby")).toBe("air75-guide-title");
+        expect(filter.focus).toHaveBeenCalledOnce();
+        expect(ui.byId("air75-guide-title").textContent).toBe(
+            guideTitle(language),
+        );
+        expect(ui.byId("air75-guide-scope").textContent).toMatch(/V2, V3/);
+        expect(status.textContent).toBe(
+            language === "ru" ? "Показано 7 из 7" : "7 of 7 entries",
+        );
+        const source = ui.latest(
+            (node) =>
+                node.tagName === "a" &&
+                (node as HTMLAnchorElement).href?.includes(
+                    "NuPhy_Air75_Quick_Guide.pdf",
+                ),
+        ) as HTMLAnchorElement;
+        expect(source.rel).toBe("noopener noreferrer");
+        expect(source.target).toBe("_blank");
+
+        vi.mocked(list.appendChild).mockClear();
+        filter.value = language === "ru" ? "яркость fn" : "fn + brightness";
+        filter.oninput!.call(filter, {} as InputEvent);
+        const visible = vi
+            .mocked(list.appendChild)
+            .mock.calls.map(([node]) =>
+                (node as HTMLElement).getAttribute("data-guide-entry"),
+            );
+        expect(visible).toEqual(["backlight-brightness"]);
+        filter.value = "no-match-123";
+        filter.oninput!.call(filter, {} as InputEvent);
+        expect(status.textContent).toBe(
+            language === "ru" ? "Ничего не найдено." : "No matches.",
+        );
+        const preventDefault = vi.fn();
+        guide.oncancel!.call(guide, { preventDefault } as unknown as Event);
+        expect(preventDefault).toHaveBeenCalledOnce();
+        expect(guide.close).toHaveBeenCalledOnce();
+        expect(guide.remove).toHaveBeenCalledOnce();
+        expect(opener.focus).toHaveBeenCalledOnce();
+        expect(fetch).not.toHaveBeenCalled();
+    },
+);
+
+it("shows the Air75 guide through the connected toolbar without touching HID or the draft", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard"); // Fake hardware only.
+    await ui.loadProfile("keys: {capslock: esc}");
+    const original = ui.state.config.marshall();
+    for (const operation of [
+        ui.hid.getDevices,
+        ui.hid.requestDevice,
+        ui.a.open,
+        ui.a.close,
+        ui.a.sendFeatureReport,
+        ui.a.receiveFeatureReport,
+    ])
+        operation.mockClear().mockImplementation(() => {
+            throw new Error("The guide must not touch HID");
+        });
+
+    const toolbar = ui.latest(
+        (node) => node.className === "toolbar-group toolbar-actions",
+    )!;
+    const opener = ui.button("Air75 V1 Guide");
+    expect(toolbar.appendChild).toHaveBeenCalledWith(opener);
+    ui.click("Air75 V1 Guide");
+    const input = ui.byId("air75-guide-search") as HTMLInputElement;
+    input.value = "Bluetooth";
+    input.oninput!.call(input, {} as InputEvent);
+    expect(ui.byId("air75-guide-status").textContent).toBe("1 of 7 entries");
+    const close = ui.latest(
+        (node) =>
+            node.tagName === "button" && node.textContent === "Close guide",
+    )!;
+    close.onclick!.call(close, {} as PointerEvent);
+    expect(opener.focus).toHaveBeenCalledOnce();
+    expect(ui.state.config.marshall()).toEqual(original);
+    for (const operation of [
+        ui.hid.getDevices,
+        ui.hid.requestDevice,
+        ui.a.open,
+        ui.a.close,
+        ui.a.sendFeatureReport,
+        ui.a.receiveFeatureReport,
+    ])
+        expect(operation).not.toHaveBeenCalled();
+    expect(ui.button("Write").onclick).toBeNull();
+    expect(ui.button("Apply")).toBeUndefined(); // Guide did not open RGB UI.
+});
+
+function changeLanguage(
+    ui: ReturnType<typeof setup>,
+    id: string,
+    locale: "en" | "ru",
+) {
+    const control = ui.byId(id) as HTMLSelectElement;
+    control.value = locale;
+    control.onchange!.call(control, {} as Event);
+    return control;
+}
+
+it("switches the disconnected editor in place and localizes future panels without WebHID", async () => {
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "en-US" });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const control = ui.byId("app-language");
+    const opener = ui.button("Air75 V1 Guide");
+    const preview = ui.button("Preview changes");
+    control.focus();
+    changeLanguage(ui, "app-language", "ru");
+    expect(ui.doc.documentElement.lang).toBe("ru");
+    expect(ui.doc.activeElement).toBe(control);
+    expect(ui.byId("app-language")).toBe(control);
+    expect(ui.button("Справочник Air75 V1")).toBe(opener);
+    expect(ui.button("Предпросмотр изменений")).toBe(preview);
+    expect(ui.button("Проверить снимок")).toBeDefined();
+    ui.click("Предпросмотр изменений");
+    expect(ui.button("Сравнить файлы")).toBeDefined();
+    expect(ui.hid.requestDevice).not.toHaveBeenCalled();
+    expect(ui.a.open).not.toHaveBeenCalled();
+    expect(ui.a.sendFeatureReport).not.toHaveBeenCalled();
+});
+
+it("keeps the open guide, its query, matching DOM nodes and focus during a switch", async () => {
+    const ui = setup();
+    vi.stubGlobal("navigator", { language: "en-US" });
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    ui.click("Air75 V1 Guide");
+    const dialog = ui.latest(
+        (node) => node.tagName === "dialog",
+    ) as HTMLDialogElement;
+    const filter = ui.byId("air75-guide-search") as HTMLInputElement;
+    filter.value = "fn + brightness";
+    filter.oninput!.call(filter, {} as Event);
+    expect(ui.byId("air75-guide-status").textContent).toBe("1 of 7 entries");
+    const row = ui.latest(
+        (node) =>
+            node.getAttribute("data-guide-entry") === "backlight-brightness",
+    )!;
+    const control = ui.byId("air75-guide-language");
+    control.focus();
+
+    changeLanguage(ui, "air75-guide-language", "ru");
+    expect(ui.doc.activeElement).toBe(control);
+    expect(ui.byId("air75-guide-search")).toBe(filter);
+    expect(filter.value).toBe("fn + brightness");
+    expect(ui.byId("air75-guide-title").textContent).toBe(
+        "Справочник Air75 V1",
+    );
+    expect(ui.byId("air75-guide-status").textContent).toBe("Показано 1 из 7");
+    expect(
+        ui.latest(
+            (node) =>
+                node.getAttribute("data-guide-entry") ===
+                "backlight-brightness",
+        ),
+    ).toBe(row);
+    expect(vi.mocked(row.appendChild).mock.calls[0]![0].textContent).toBe(
+        "Яркость подсветки клавиш",
+    );
+    expect((ui.byId("app-language") as HTMLSelectElement).value).toBe("ru");
+    expect(dialog.showModal).toHaveBeenCalledOnce();
+    expect(dialog.close).not.toHaveBeenCalled();
+});
+
+it("switches the connected editor without rebuilding nodes, changing remaps, or touching the device session", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const bridge = await import("../src/bridge.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile(
+        "keys: {capslock: esc}\nmackeys: {enter: a, capslock: b}",
+    );
+    ui.click("Mac");
+    ui.select("enter");
+    ui.click("Remove remap");
+    const original = ui.state.config.marshall();
+    const session = bridge.currentSession();
+    const state = ui.state as typeof ui.state & {
+        mode: string;
+        currentKey: object;
+    };
+    const selected = state.currentKey;
+    const keyboard = state.keyboardInfo;
+    const undo = ui.button("Undo removal");
+    const opener = ui.button("Air75 V1 Guide");
+    const write = ui.button("Write");
+    const input = ui.latest(
+        (node) => node.className === "test-input",
+    ) as HTMLTextAreaElement;
+    input.value = "sample text";
+    const toolbar = ui.latest((node) => node.className === "toolbar")!;
+    vi.mocked(toolbar.appendChild).mockClear();
+    const control = ui.byId("app-language");
+    control.focus();
+    for (const operation of [
+        ui.hid.getDevices,
+        ui.hid.requestDevice,
+        ui.a.open,
+        ui.a.close,
+        ui.a.sendFeatureReport,
+        ui.a.receiveFeatureReport,
+    ]) {
+        operation.mockClear().mockImplementation(() => {
+            throw new Error("Language switching must not use HID");
+        });
+    }
+    changeLanguage(ui, "app-language", "ru");
+    expect(ui.state.config.marshall()).toEqual(original);
+    expect(state.mode).toBe("mac");
+    expect(state.currentKey).toBe(selected);
+    expect(state.keyboardInfo).toBe(keyboard);
+    expect(bridge.currentSession()).toBe(session);
+    expect(toolbar.appendChild).not.toHaveBeenCalled();
+    expect(ui.doc.activeElement).toBe(control);
+    expect(ui.button("Справочник Air75 V1")).toBe(opener);
+    expect(ui.button("Вернуть переназначение")).toBe(undo);
+    expect(ui.button("Запись")).toBe(write);
+    expect(write.onclick).toBeNull();
+    expect(write.disabled).toBe(true);
+    expect(input.value).toBe("sample text");
+    for (const operation of [
+        ui.hid.getDevices,
+        ui.hid.requestDevice,
+        ui.a.open,
+        ui.a.close,
+        ui.a.sendFeatureReport,
+        ui.a.receiveFeatureReport,
+    ])
+        expect(operation).not.toHaveBeenCalled();
+    changeLanguage(ui, "app-language", "en");
+    expect(ui.button("Undo removal")).toBe(undo);
+});
+
+function pressKeycap(
+    ui: ReturnType<typeof setup>,
+    id: string,
+    key: string,
+    mods = {},
+) {
+    const node = ui.byId(id);
+    const preventDefault = vi.fn();
+    node.onkeydown!.call(node, {
+        currentTarget: node,
+        key,
+        preventDefault,
+        ...mods,
+    } as unknown as KeyboardEvent);
+    return preventDefault;
+}
+
+it("moves one tab stop by the physical layout and selects a focused keycap without losing focus", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    const bridge = await import("../src/bridge.js");
+    await ui.click("Connect keyboard");
+    const session = bridge.currentSession();
+    const getKeys = () => {
+        const grid = ui.latest((node) => node.className === "keyboard card")!;
+        expect(grid.getAttribute("role")).toBe("group");
+        expect(grid.getAttribute("aria-describedby")).toBe(
+            "keycap-navigation-help",
+        );
+        return vi
+            .mocked(grid.appendChild)
+            .mock.calls.map(([node]) => node as HTMLElement);
+    };
+    let keys = getKeys();
+    expect(
+        keys.filter((node) => node.tabIndex === 0).map((node) => node.id),
+    ).toEqual(["esc"]);
+    expect(ui.byId("esc").tagName).toBe("button");
+    expect((ui.byId("esc") as HTMLButtonElement).type).toBe("button");
+    ui.byId("esc").focus();
+    expect(pressKeycap(ui, "esc", "ArrowRight")).toHaveBeenCalledOnce();
+    expect(ui.doc.activeElement).toBe(ui.byId("f1"));
+    expect(
+        keys.filter((node) => node.tabIndex === 0).map((node) => node.id),
+    ).toEqual(["f1"]);
+    pressKeycap(ui, "f1", "ArrowDown");
+    expect(ui.doc.activeElement).toBe(ui.byId("num1"));
+    expect(ui.byId("num1").getAttribute("aria-pressed")).toBe("false");
+
+    // A native button clicks on Enter/Space in a browser; emulate the
+    // non-pointer activation in this DOM callback test.
+    const old = ui.byId("num1");
+    old.onclick!.call(old, {
+        currentTarget: old,
+        detail: 0,
+    } as unknown as PointerEvent);
+    const selected = ui.byId("num1");
+    expect(selected).not.toBe(old);
+    expect(ui.doc.activeElement).toBe(selected);
+    expect(selected.getAttribute("aria-pressed")).toBe("true");
+    keys = getKeys();
+    expect(
+        keys.filter((node) => node.tabIndex === 0).map((node) => node.id),
+    ).toEqual(["num1"]);
+    expect(ui.byId("keycode-selector")).toBeDefined();
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.a.receiveFeatureReport).toHaveBeenCalledTimes(2);
+    expect(bridge.currentSession()).toBe(session);
+});
+
+it("skips protected Fn and leaves modified arrows alone", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    expect(ui.byId("fn").tagName).toBe("div");
+    expect(ui.byId("fn").tabIndex).not.toBe(0);
+    expect(ui.byId("fn").onkeydown).toBeUndefined();
+    ui.byId("ralt").focus();
+    pressKeycap(ui, "ralt", "ArrowRight");
+    expect(ui.doc.activeElement).toBe(ui.byId("rctrl"));
+    expect(
+        pressKeycap(ui, "rctrl", "ArrowLeft", { altKey: true }),
+    ).not.toHaveBeenCalled();
+    expect(ui.doc.activeElement).toBe(ui.byId("rctrl"));
+    pressKeycap(ui, "rctrl", "End");
+    expect(ui.doc.activeElement).toBe(ui.byId("right"));
+    pressKeycap(ui, "right", "Home");
+    expect(ui.doc.activeElement).toBe(ui.byId("lctrl"));
+    const state = ui.state as typeof ui.state & { unsafe: boolean };
+    expect(state.unsafe).toBe(false);
+});
+
+it("announces remaps without rebuilding on switch and leaves navigational arrows to active capture", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {enter: a, brightnessdown: b}");
+    expect(ui.byId("enter").getAttribute("aria-label")).toContain(
+        "Remapped: A",
+    );
+    expect(ui.byId("f1").getAttribute("aria-label")).toContain(
+        "Alternate layer remapped: Brightness Down",
+    );
+    const enter = ui.byId("enter");
+    changeLanguage(ui, "app-language", "ru");
+    expect(ui.byId("enter")).toBe(enter);
+    expect(enter.getAttribute("aria-label")).toContain("Переназначена: A");
+    ui.select("enter");
+    ui.click("⌨");
+    ui.byId("enter").focus();
+    expect(pressKeycap(ui, "enter", "ArrowLeft")).not.toHaveBeenCalled();
+    expect(ui.doc.activeElement).toBe(ui.byId("enter"));
+    ui.dispatchCapture("ArrowLeft");
+    expect(ui.state.config.marshall()).toMatchObject({
+        keys: { enter: { key: "left" } },
+    });
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    expect(ui.button("Запись").onclick).toBeNull();
+});
