@@ -607,7 +607,18 @@ p {
 /* --- keycode picker --- */
 
 .picker-card {
-    width: 520px;
+    width: min(520px, calc(100% - 1.5rem));
+    color: var(--white);
+}
+
+.picker-card::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+
+.picker-help {
+    margin-bottom: 8px;
+    color: var(--gray);
+    font-size: 13px;
 }
 
 .picker-search {
@@ -670,6 +681,11 @@ p {
 
 .picker-item.current:hover {
     color: var(--dark);
+}
+
+.picker-item:focus-visible {
+    outline: 2px solid var(--white);
+    outline-offset: 2px;
 }
 
 .picker-empty {

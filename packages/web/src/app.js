@@ -349,106 +349,235 @@ function setPickerValue(pickerButton, name) {
     pickerButton.textContent = keycodeLabel(name);
 }
 
-function openKeycodePicker(alt) {
-    let selector = g(alt ? "#keycode-selector-alt" : "#keycode-selector");
-    if (!selector || window.keyboardInfo === null) {
-        return;
-    }
-    let keycodes = keyboards[window.keyboardInfo.kind].keycodes;
-    let current = selector.getAttribute("data-value");
+let dismissKeycodePicker;
 
-    // Declared before modal() because its build callback runs synchronously
-    // and references these.
-    let overlay;
-    let groupsContainer;
-    let pick = (name) => {
-        overlay.remove();
-        setPickerValue(selector, name);
-        updateKeymap();
+function openKeycodePicker(alt) {
+    const selectorId = alt ? "#keycode-selector-alt" : "#keycode-selector";
+    const selector = g(selectorId);
+    if (!selector || !window.currentKey || window.keyboardInfo === null) return;
+    if (dismissKeycodePicker) return;
+    window.captureCleanup?.();
+
+    const keycodes = keyboards[window.keyboardInfo.kind].keycodes;
+    const current = selector.getAttribute("data-value");
+    const key = window.currentKey;
+    const mode = window.mode;
+    const session = bridge.currentSession();
+    const isCurrent = () =>
+        window.keyboardInfo !== null &&
+        window.currentKey === key &&
+        window.mode === mode &&
+        bridge.currentSession() === session;
+
+    const dialog = n("dialog", (node) => {
+        node.className = "modal-card picker-card card";
+        node.setAttribute("aria-labelledby", "keycode-picker-title");
+        node.setAttribute("aria-describedby", "keycode-picker-help");
+    });
+    let dismissed = false;
+    const restoreFocus = () => {
+        if (isCurrent()) g(selectorId)?.focus({ preventScroll: true });
     };
-    let renderGroups = (filter) => {
-        groupsContainer.innerHTML = "";
-        let needle = filter.trim().toLowerCase();
-        for (let group of groupKeycodes(keycodes)) {
-            let names = group.names.filter((name) =>
+    const dismiss = (restore = true) => {
+        if (dismissed) return;
+        dismissed = true;
+        dismissKeycodePicker = undefined;
+        dialog.close();
+        dialog.remove();
+        if (restore) restoreFocus();
+    };
+    dismissKeycodePicker = dismiss;
+    const pick = (name) => {
+        if (dismissed || !Object.hasOwn(keycodes, name)) return;
+        if (!isCurrent() || g(selectorId) !== selector) {
+            dismiss(false);
+            return;
+        }
+        dismiss(false);
+        setPickerValue(selector, name);
+        updateKeymap(alt);
+        restoreFocus();
+    };
+    dialog.onkeydown = (event) => {
+        if (event.key !== "Escape" || event.isComposing) return;
+        event.preventDefault();
+        dismiss();
+    };
+    dialog.oncancel = (event) => {
+        event.preventDefault();
+        dismiss();
+    };
+    const outsideDialog = (event) => {
+        if (event.target !== dialog) return false;
+        const { left, right, top, bottom } = dialog.getBoundingClientRect();
+        return (
+            event.clientX < left ||
+            event.clientX > right ||
+            event.clientY < top ||
+            event.clientY > bottom
+        );
+    };
+    let backdropPress = false;
+    dialog.onpointerdown = (event) => {
+        backdropPress = event.button === 0 && outsideDialog(event);
+    };
+    dialog.onpointercancel = () => {
+        backdropPress = false;
+    };
+    dialog.onclick = (event) => {
+        const shouldDismiss = backdropPress && outsideDialog(event);
+        backdropPress = false;
+        if (shouldDismiss) dismiss();
+    };
+    dialog.appendChild(
+        n("h3", (title) => {
+            title.id = "keycode-picker-title";
+            localizedText(title, "Choose a keycode", "Выбрать код клавиши");
+        }),
+    );
+    dialog.appendChild(
+        n("p", (help) => {
+            help.id = "keycode-picker-help";
+            help.className = "picker-help";
+            localizedText(
+                help,
+                "Type to filter. Use Up/Down to move, Enter to select and Escape to cancel.",
+                "Введи запрос. Вверх/вниз перемещают фокус, Enter выбирает, Esc отменяет.",
+            );
+        }),
+    );
+
+    const results = [];
+    let tabResult;
+    const setTabResult = (item) => {
+        if (tabResult) tabResult.tabIndex = -1;
+        tabResult = item;
+        item.tabIndex = 0;
+    };
+    const isPlainKey = (event) =>
+        !event.isComposing &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey;
+    const input = n("input", (field) => {
+        field.className = "picker-search";
+        field.type = "search";
+        bindLanguage(field, (locale) => {
+            field.placeholder =
+                locale === "ru" ? "Поиск по кодам клавиш…" : "Search keycodes…";
+            field.setAttribute(
+                "aria-label",
+                locale === "ru" ? "Поиск по кодам клавиш" : "Search keycodes",
+            );
+        });
+        field.oninput = () => renderGroups(field.value);
+        field.onkeydown = (event) => {
+            if (!isPlainKey(event)) return;
+            if (event.key === "Enter") {
+                event.preventDefault();
+                if (results[0]) pick(results[0].getAttribute("data-value"));
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const result =
+                    event.key === "ArrowDown" ? results[0] : results.at(-1);
+                result?.focus();
+            }
+        };
+    });
+    const groupsContainer = n("div", (node) => {
+        node.className = "picker-groups";
+    });
+    function renderGroups(filter) {
+        groupsContainer.textContent = "";
+        results.length = 0;
+        tabResult = undefined;
+        const needle = filter.trim().toLowerCase();
+        for (const group of groupKeycodes(keycodes)) {
+            const names = group.names.filter((name) =>
                 keycodeMatches(name, needle),
             );
-            if (names.length === 0) {
-                continue;
-            }
+            if (names.length === 0) continue;
             groupsContainer.appendChild(
-                n("h4", (h) => (h.innerHTML = group.title)),
+                n("h4", (h) => {
+                    h.textContent = group.title;
+                }),
             );
             groupsContainer.appendChild(
                 n("div", (grid) => {
                     grid.className = "picker-grid";
-                    for (let name of names) {
-                        grid.appendChild(
-                            n("button", (item) => {
-                                item.className =
-                                    name === current
-                                        ? "picker-item current"
-                                        : "picker-item";
-                                item.setAttribute("data-value", name);
-                                item.textContent = keycodeLabel(name);
-                                item.onclick = () => pick(name);
-                            }),
-                        );
+                    for (const name of names) {
+                        const item = n("button", (item) => {
+                            item.type = "button";
+                            item.className =
+                                name === current
+                                    ? "picker-item current"
+                                    : "picker-item";
+                            if (name === current)
+                                item.setAttribute("aria-current", "true");
+                            item.setAttribute("data-value", name);
+                            item.textContent = keycodeLabel(name);
+                            item.tabIndex = -1;
+                            item.onclick = () => pick(name);
+                            item.onfocus = () => setTabResult(item);
+                            item.onkeydown = (event) => {
+                                if (!isPlainKey(event)) return;
+                                const index = results.indexOf(item);
+                                if (index < 0) return;
+                                if (event.key === "ArrowDown") {
+                                    event.preventDefault();
+                                    results[index + 1]?.focus();
+                                } else if (event.key === "ArrowUp") {
+                                    event.preventDefault();
+                                    (results[index - 1] ?? input).focus();
+                                } else if (
+                                    event.key === "Home" ||
+                                    event.key === "End"
+                                ) {
+                                    event.preventDefault();
+                                    (event.key === "Home"
+                                        ? results[0]
+                                        : results.at(-1)
+                                    )?.focus();
+                                }
+                                // Native result buttons handle Enter and Space.
+                            };
+                        });
+                        results.push(item);
+                        grid.appendChild(item);
                     }
                 }),
             );
         }
-        if (groupsContainer.innerHTML === "") {
-            groupsContainer.appendChild(
-                n("p", (p) => {
-                    p.className = "picker-empty";
-                    localizedText(
-                        p,
-                        "No keycode matches.",
-                        "Подходящих кодов клавиш нет.",
-                    );
-                }),
-            );
-        }
-    };
+        if (results[0]) setTabResult(results[0]);
+        empty.hidden = results.length !== 0;
+        groupsContainer.scrollTop = 0;
+    }
 
-    overlay = modal((card) => {
-        card.classList.add("picker-card");
-        card.appendChild(
-            n("input", (input) => {
-                input.className = "picker-search";
-                input.setAttribute("type", "search");
-                bindLanguage(input, (locale) =>
-                    input.setAttribute(
-                        "placeholder",
-                        locale === "ru"
-                            ? "Поиск по кодам клавиш…"
-                            : "Search keycodes…",
-                    ),
-                );
-                input.oninput = () => renderGroups(input.value);
-                input.onkeydown = (ev) => {
-                    if (ev.key === "Escape") {
-                        overlay.remove();
-                    } else if (ev.key === "Enter") {
-                        let first = overlay.querySelector(".picker-item");
-                        if (first) {
-                            pick(first.getAttribute("data-value"));
-                        }
-                    }
-                };
-            }),
-        );
-        card.appendChild(
-            n("div", (e) => {
-                groupsContainer = e;
-                e.className = "picker-groups";
-            }),
+    const empty = n("p", (node) => {
+        node.className = "picker-empty";
+        node.setAttribute("role", "status");
+        localizedText(
+            node,
+            "No keycode matches.",
+            "Подходящих кодов клавиш нет.",
         );
     });
-
+    dialog.appendChild(input);
+    dialog.appendChild(groupsContainer);
+    dialog.appendChild(empty);
+    dialog.appendChild(
+        n("p", (buttons) => {
+            buttons.className = "modal-buttons";
+            buttons.appendChild(
+                editorButton("Cancel", "Отмена", () => dismiss()),
+            );
+        }),
+    );
     renderGroups("");
-    overlay.querySelector(".picker-search").focus();
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    input.focus();
 }
 
 function startKeyCapture(alt, captureButton) {
@@ -2231,6 +2360,8 @@ function renderActionBar() {
 
 /** Master render: toggles onboarding vs workspace and repaints dynamic parts. */
 function render() {
+    // A replaced assignment control must not remain editable from an old picker.
+    dismissKeycodePicker?.(false);
     // Any pending key-capture is tied to the editor being rebuilt here; cancel
     // it so a late keypress can't land on a different key (or a null one).
     if (window.captureCleanup) {
@@ -2312,19 +2443,21 @@ function readEditorInto(
     }
 }
 
-function updateKeymap() {
+function updateKeymap(onlyAlternate) {
     let remap = window.config.getRemap(window.mode);
     let key = window.currentKey;
 
-    readEditorInto(
-        remap,
-        key.id,
-        "keycode-selector",
-        "",
-        key.defaultMapping,
-        key.defaultModifiers,
-    );
-    if (key.altID) {
+    if (onlyAlternate !== true) {
+        readEditorInto(
+            remap,
+            key.id,
+            "keycode-selector",
+            "",
+            key.defaultMapping,
+            key.defaultModifiers,
+        );
+    }
+    if (key.altID && onlyAlternate !== false) {
         readEditorInto(
             remap,
             key.altID,

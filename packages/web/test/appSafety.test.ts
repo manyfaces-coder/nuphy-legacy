@@ -1572,3 +1572,200 @@ it("announces remaps without rebuilding on switch and leaves navigational arrows
     expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
     expect(ui.button("Запись").onclick).toBeNull();
 });
+
+function assignmentPicker(
+    ui: ReturnType<typeof setup>,
+    id = "keycode-selector",
+) {
+    const opener = ui.byId(id);
+    opener.onclick!.call(opener, {
+        currentTarget: opener,
+    } as unknown as PointerEvent);
+    const dialog = ui.latest(
+        (node) =>
+            node.tagName === "dialog" && node.className.includes("picker-card"),
+    ) as HTMLDialogElement;
+    const field = ui.latest(
+        (node) => node.className === "picker-search",
+    ) as HTMLInputElement;
+    const groups = ui.latest((node) => node.className === "picker-groups")!;
+    const resultGrids = () =>
+        vi
+            .mocked(groups.appendChild)
+            .mock.calls.map(([child]) => child as HTMLElement)
+            .filter((child) => child.className === "picker-grid");
+    const filter = (query: string) => {
+        vi.mocked(groups.appendChild).mockClear();
+        field.value = query;
+        field.oninput!.call(field, {} as InputEvent);
+        return resultGrids().flatMap((grid) =>
+            vi
+                .mocked(grid.appendChild)
+                .mock.calls.map(([child]) => child as HTMLButtonElement),
+        );
+    };
+    return { opener, dialog, field, filter };
+}
+
+function pickerKey(control: HTMLElement, key: string) {
+    const preventDefault = vi.fn();
+    control.onkeydown!.call(control, {
+        key,
+        preventDefault,
+    } as unknown as KeyboardEvent);
+    return preventDefault;
+}
+
+it.each([false, true])(
+    "chooses a non-first keycode and returns focus to the right row (alternate: %s)",
+    async (alt) => {
+        vi.useFakeTimers();
+        const ui = setup();
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        const bridge = await import("../src/bridge.js");
+        await ui.click("Connect keyboard");
+        const session = bridge.currentSession();
+        await ui.loadProfile(
+            "keys: {f1: f1, brightnessdown: {raw: 4294967295}}\nmackeys: {f1: b}",
+        );
+        ui.select("f1");
+
+        const id = alt ? "keycode-selector-alt" : "keycode-selector";
+        const { opener, dialog, field, filter } = assignmentPicker(ui, id);
+        expect(dialog.showModal).toHaveBeenCalledOnce();
+        expect(dialog.getAttribute("aria-labelledby")).toBe(
+            "keycode-picker-title",
+        );
+        expect(ui.doc.activeElement).toBe(field);
+        const results = filter("f1");
+        expect(results.length).toBeGreaterThan(1);
+        expect(results[0]!.getAttribute("data-value")).toBe("f1");
+        expect(results.filter((node) => node.tabIndex === 0)).toEqual([
+            results[0],
+        ]);
+        expect(pickerKey(field, "ArrowDown")).toHaveBeenCalledOnce();
+        expect(ui.doc.activeElement).toBe(results[0]);
+        expect(pickerKey(results[0]!, "ArrowDown")).toHaveBeenCalledOnce();
+        expect(ui.doc.activeElement).toBe(results[1]);
+        expect(results.filter((node) => node.tabIndex === 0)).toEqual([
+            results[1],
+        ]);
+        const chosen = results[1]!.getAttribute("data-value");
+        expect(chosen).not.toBe("f1");
+        // The browser's native Enter/Space activates this result button.
+        expect(results[1]!.type).toBe("button");
+        expect(pickerKey(results[1]!, "Enter")).not.toHaveBeenCalled();
+        results[1]!.onclick!.call(results[1]!, {} as PointerEvent);
+
+        expect(dialog.close).toHaveBeenCalledOnce();
+        expect(ui.byId(id)).not.toBe(opener);
+        expect(ui.doc.activeElement).toBe(ui.byId(id));
+        expect(ui.byId(id).getAttribute("data-value")).toBe(chosen);
+        expect(ui.state.config.marshall()).toEqual({
+            keys: alt
+                ? { f1: { key: "f1" }, brightnessdown: { key: chosen } }
+                : { f1: { key: chosen }, brightnessdown: { raw: 4294967295 } },
+            mackeys: { f1: { key: "b" } },
+        });
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+        expect(bridge.currentSession()).toBe(session);
+    },
+);
+
+it.each(["search", "result"])(
+    "Escape from the picker %s preserves the draft and focuses its opener",
+    async (where) => {
+        vi.useFakeTimers();
+        const ui = setup();
+        // @ts-expect-error The inherited editor is JavaScript.
+        await import("../src/app.js");
+        await ui.click("Connect keyboard");
+        await ui.loadProfile("keys: {f1: esc, brightnessdown: {raw: 42}}");
+        ui.select("f1");
+        ui.click("Remove remap");
+        const draft = structuredClone(ui.state.config.marshall());
+        const { opener, dialog, field, filter } = assignmentPicker(
+            ui,
+            "keycode-selector-alt",
+        );
+        const noResults = filter("no-such-key-xyz");
+        expect(noResults).toHaveLength(0);
+        expect(pickerKey(field, "ArrowDown")).toHaveBeenCalledOnce();
+        expect(ui.doc.activeElement).toBe(field);
+        const empty = ui.latest((node) => node.className === "picker-empty")!;
+        expect(empty.hidden).toBe(false);
+        expect(empty.getAttribute("role")).toBe("status");
+        expect(pickerKey(field, "Enter")).toHaveBeenCalledOnce();
+        expect(dialog.close).not.toHaveBeenCalled();
+        expect(ui.state.config.marshall()).toEqual(draft);
+        if (where === "result") {
+            const results = filter("f1");
+            expect(empty.hidden).toBe(true);
+            pickerKey(field, "ArrowDown");
+            pickerKey(results[0]!, "ArrowDown");
+            expect(ui.doc.activeElement).toBe(results[1]);
+        } else {
+            expect(ui.doc.activeElement).toBe(field);
+        }
+        // Escape bubbles to the dialog from either focused control.
+        expect(pickerKey(dialog, "Escape")).toHaveBeenCalledOnce();
+        expect(dialog.close).toHaveBeenCalledOnce();
+        expect(ui.doc.activeElement).toBe(opener);
+        expect(ui.state.config.marshall()).toEqual(draft);
+        expect(ui.button("Undo removal")).toBeDefined();
+        expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+    },
+);
+
+it("cancels existing capture on opening and rejects a picker invalidated by a mode change", async () => {
+    vi.useFakeTimers();
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    await ui.loadProfile("keys: {f1: esc}");
+    ui.select("f1");
+    ui.click("⌨");
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    const draft = structuredClone(ui.state.config.marshall());
+    const { dialog, filter } = assignmentPicker(ui);
+    expect(ui.doc.removeEventListener).toHaveBeenCalledWith(
+        "keydown",
+        expect.any(Function),
+        true,
+    );
+    const stale = filter("f10")[0]!;
+    ui.click("Mac");
+    expect(dialog.close).toHaveBeenCalledOnce();
+    stale.onclick!.call(stale, {} as PointerEvent);
+    expect(ui.state.config.marshall()).toEqual(draft);
+    expect(ui.a.sendFeatureReport).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the existing backdrop cancel without dismissing on a drag from inside", async () => {
+    const ui = setup();
+    // @ts-expect-error The inherited editor is JavaScript.
+    await import("../src/app.js");
+    await ui.click("Connect keyboard");
+    ui.select("f1");
+    const draft = structuredClone(ui.state.config.marshall());
+    const { dialog, opener } = assignmentPicker(ui);
+    dialog.getBoundingClientRect = () =>
+        ({ left: 100, top: 100, right: 400, bottom: 400 }) as DOMRect;
+    const pointer = (x: number, y: number) =>
+        ({
+            target: dialog,
+            clientX: x,
+            clientY: y,
+            button: 0,
+        }) as unknown as PointerEvent;
+    dialog.onpointerdown!.call(dialog, pointer(200, 200));
+    dialog.onclick!.call(dialog, pointer(90, 90));
+    expect(dialog.close).not.toHaveBeenCalled();
+    dialog.onpointerdown!.call(dialog, pointer(90, 90));
+    dialog.onclick!.call(dialog, pointer(90, 90));
+    expect(dialog.close).toHaveBeenCalledOnce();
+    expect(ui.doc.activeElement).toBe(opener);
+    expect(ui.state.config.marshall()).toEqual(draft);
+});
