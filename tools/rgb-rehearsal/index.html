@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'"
+        />
+        <title>NuPhy Legacy · Static A/B</title>
+        <style>
+            /* CSS */
+        </style>
+    </head>
+    <body>
+        <header>
+            <b><i></i> NuPhy Legacy</b><span class="pill" id="offline"></span
+            ><button id="theme"></button><button id="lang">Русский</button>
+        </header>
+        <main>
+            <div class="intro">
+                <div>
+                    <small>AIR75 V1 / 14F8A</small>
+                    <h1 id="title"></h1>
+                    <p id="intro"></p>
+                </div>
+                <div class="examples">
+                    <strong id="worked"></strong>
+                    <div class="actions">
+                        <button id="same"></button
+                        ><button id="different"></button>
+                    </div>
+                </div>
+            </div>
+            <form autocomplete="off" id="plan">
+                <section>
+                    <h2 id="step1"></h2>
+                    <div id="origin"></div>
+                    <p id="only"></p>
+                    <div class="columns" id="colors"></div>
+                    <div id="delta" role="status"></div>
+                </section>
+                <section>
+                    <h2 id="step2"></h2>
+                    <p id="context"></p>
+                    <div class="columns" id="runs"></div>
+                </section>
+                <section>
+                    <h2 id="step3"></h2>
+                    <p id="eyes"></p>
+                    <div class="columns" id="observations"></div>
+                </section>
+                <section>
+                    <h2 id="step4"></h2>
+                    <div id="result" role="status"></div>
+                    <p id="limits"></p>
+                    <button class="primary" type="button" id="save"></button>
+                </section>
+            </form>
+            <section>
+                <div class="actions">
+                    <h2 id="journal"></h2>
+                    <button id="export"></button><button id="clear"></button>
+                </div>
+                <p id="memory"></p>
+                <p role="status" id="notice"></p>
+                <ol id="entries"></ol>
+            </section>
+            <footer id="footer"></footer>
+        </main>
+        <script>
+            /* JS */
+        </script>
+    </body>
+</html>
