@@ -1,0 +1,705 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Layout editor, December 2026. The landing and guide keep their own styles. */
+.app[data-page="editor"] {
+    background-image: radial-gradient(var(--dot-pattern) 1px, transparent 1px);
+    background-size: 12px 12px;
+}
+.app[data-page="editor"] .app-header {
+    min-height: 58px;
+}
+.app[data-page="editor"] .workspace {
+    width: min(100%, 1100px);
+    min-width: 0;
+    padding: 20px clamp(12px, 3vw, 36px) 32px;
+}
+.app[data-page="editor"] .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 20px;
+    margin: 0 0 4px;
+}
+.editor-heading {
+    min-width: 0;
+}
+.editor-heading h1 {
+    margin: 3px 0 4px;
+    font-size: clamp(25px, 2.3vw, 34px);
+    line-height: 1.08;
+    letter-spacing: -0.045em;
+}
+.editor-heading p,
+.assignment-source {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.4;
+}
+.editor-eyebrow {
+    font-size: 10px;
+    font-weight: 750;
+    color: var(--accent-text);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.app[data-page="editor"] .toolbar-actions {
+    margin: 0;
+    justify-content: flex-end;
+    gap: 6px;
+}
+.app[data-page="editor"] .toolbar-actions .button {
+    font-size: 13px;
+    min-height: 36px;
+    padding: 7px 11px;
+}
+.editor-disclosure-button::after {
+    content: "";
+    display: inline-block;
+    width: 0.38em;
+    height: 0.38em;
+    margin: 0 0.12em 0.18em 0.6em;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+}
+.editor-disclosure-button[aria-expanded="true"]::after {
+    transform: rotate(225deg);
+    margin-bottom: -0.02em;
+}
+.editor-disclosure-button[aria-expanded="true"] {
+    border-color: var(--accent-text);
+    color: var(--accent-text);
+}
+.editor-mode {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.editor-mode .toolbar-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+}
+.editor-mode .segmented {
+    padding: 3px;
+}
+.editor-mode .seg-item {
+    font-size: 13px;
+    padding: 5px 12px;
+    min-height: 29px;
+}
+.editor-disclosures {
+    grid-column: 1/-1;
+}
+.editor-menu-panel {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+    gap: 12px;
+    padding: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+}
+.editor-menu-panel[hidden],
+.editor-disclosures[hidden],
+.test-area[hidden] {
+    display: none;
+}
+.editor-menu-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
+}
+.editor-menu-item span,
+.editor-write-note {
+    line-height: 1.45;
+    font-size: 12px;
+    color: var(--muted);
+}
+.editor-menu-item .button {
+    font-size: 13px;
+    white-space: normal;
+    text-align: start;
+}
+.editor-menu-panel .test-area,
+.editor-write-note {
+    grid-column: 1/-1;
+}
+.editor-write-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+}
+.app[data-page="editor"] .keyboard-container {
+    max-width: 100%;
+    padding: 4px 1px 16px;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 8px;
+}
+.app[data-page="editor"] .keyboard {
+    width: min(100%, max(760px, 117vh), 980px);
+    min-width: 712px;
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: repeat(var(--board-columns), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--board-rows), minmax(0, 1fr));
+    grid-auto-flow: row;
+    gap: 0;
+    aspect-ratio: 16/6.1;
+    padding: clamp(10px, 1vw, 14px) clamp(12px, 1.25vw, 18px);
+    background: linear-gradient(154deg, #61676d, #43494f 65%, #565c62);
+    border: 0;
+    border-radius: 2.1% / 5.5%;
+    box-shadow:
+        inset 0 2px 2px #ffffff50,
+        inset 0 -4px 3px #1118,
+        0 4px 0 #373d42,
+        0 7px 8px #0003;
+    position: relative;
+    isolation: isolate;
+}
+.app[data-page="editor"] .keyboard::before {
+    content: "";
+    position: absolute;
+    inset: 2.6% 1.3% 3.1%;
+    border-radius: 1.6% / 4.2%;
+    background: #23272a;
+    box-shadow: 0 1px 1px #ffffff86;
+    z-index: -1;
+}
+.app[data-page="editor"] .keyboard::after {
+    content: "";
+    position: absolute;
+    top: 6%;
+    left: 0.52%;
+    width: 0.48%;
+    height: 13%;
+    border-radius: 10px;
+    background: #67e6ce;
+    box-shadow: 0 0 5px #67e6ce66;
+    pointer-events: none;
+}
+.app[data-page="editor"] .keyboard > .key {
+    --key-edge: inset 0 1px 1px #fffb, inset 0 -3px 1px #0002, 0 1px 2px #0009;
+    appearance: none;
+    position: relative;
+    box-sizing: border-box;
+    margin: clamp(1.6px, 0.18vw, 2.4px);
+    height: auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px 3px;
+    border: 0;
+    border-radius: clamp(6px, 0.7vw, 10px);
+    background: linear-gradient(#fff, #f5f6f6 70%, #eaebeb);
+    color: #414b53;
+    box-shadow: var(--key-edge);
+    text-align: center;
+    font:
+        650 clamp(11px, 1.05vw, 15px)/1 Arial,
+        sans-serif;
+    cursor: pointer;
+}
+.app[data-page="editor"] .keyboard > .key[data-color="gray"] {
+    color: #fff;
+    background: linear-gradient(#8c9395, #717a7d);
+    --key-edge:
+        inset 0 1px 1px #ffffff40, inset 0 -3px 1px #0003, 0 1px 2px #0009;
+}
+.app[data-page="editor"] .keyboard > .key[data-color="mint"] {
+    background: linear-gradient(#6ee0c9, #55d4b9);
+    color: #153e39;
+}
+.app[data-page="editor"] .keyboard > .key[data-color="yellow"] {
+    background: linear-gradient(#ffcf37, #febe00);
+}
+.app[data-page="editor"] .keyboard > .key[data-color="orange"] {
+    background: linear-gradient(#ff8355, #ff6832);
+    color: #381e11;
+}
+.cap-legend {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+}
+.cap-legend small,
+.cap-small {
+    font-size: 0.84em;
+}
+.app[data-page="editor"] .key svg {
+    width: 1.45em;
+    height: 1.45em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.app[data-page="editor"] .keyboard > .key:hover {
+    box-shadow:
+        var(--key-edge),
+        inset 0 0 0 2px #205c52;
+}
+.app[data-page="editor"] .keyboard > .key.selected {
+    box-shadow:
+        var(--key-edge),
+        inset 0 0 0 3px #006755;
+}
+.app[data-page="editor"] .keyboard > .key.selected::after {
+    content: "";
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    border-style: solid;
+    border-color: #006755 #006755 transparent transparent;
+    border-width: 4px;
+}
+.app[data-page="editor"] .keyboard > button.key:focus-visible {
+    outline: 2px dashed #111;
+    outline-offset: -6px;
+}
+.app[data-page="editor"] .key.modified {
+    padding-bottom: 12px;
+}
+.app[data-page="editor"] .remap-badge {
+    background: #d2f3ea;
+    color: #17473c;
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+    font:
+        700 clamp(8px, 0.7vw, 10px)/1.15 Arial,
+        sans-serif;
+    text-align: center;
+}
+.app[data-page="editor"] .key[data-state="read"] .remap-badge {
+    background: #e5e9ee;
+    color: #384349;
+}
+.app[data-page="editor"] .keyboard-caption {
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0 0 12px;
+    color: var(--muted);
+}
+.app[data-page="editor"] .action-bar {
+    position: static;
+    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    background: var(--surface);
+}
+.draft-identity,
+.app[data-page="editor"] .action-buttons {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.draft-identity h2 {
+    font-size: 18px;
+    margin: 0;
+    letter-spacing: -0.035em;
+}
+.app[data-page="editor"] .sync-status {
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    font-size: 12px;
+    padding: 4px 8px;
+    font-weight: 550;
+}
+.app[data-page="editor"] .sync-status.dirty {
+    color: var(--accent-text);
+}
+.app[data-page="editor"] .action-buttons .button {
+    font-size: 13px;
+    padding: 8px 11px;
+    white-space: normal;
+}
+#editor-undo-all:enabled {
+    background: linear-gradient(#ff8355, #ff6832);
+    color: #381e11;
+    border-color: #913b1c;
+}
+#editor-undo-all:enabled:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+#editor-undo-all:enabled:focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+}
+#editor-undo-all:enabled:active {
+    background: linear-gradient(#ff6832, #ff8355);
+    box-shadow: inset 0 2px 3px #381e1166;
+}
+.app[data-page="editor"] .editor-container > .card {
+    border-top: 0;
+    border-radius: 0 0 16px 16px;
+    padding: 14px 16px;
+}
+.app[data-page="editor"] .editor-hint {
+    text-align: left;
+    color: var(--muted);
+}
+.app[data-page="editor"] .editor-card {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+    gap: 10px 20px;
+}
+.editor-layer {
+    min-width: 0;
+}
+.assignment-summary {
+    font-size: clamp(17px, 1.55vw, 22px);
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+}
+.app[data-page="editor"] .editor-row {
+    gap: 6px;
+    margin-top: 9px;
+}
+.app[data-page="editor"] .editor-divider {
+    display: none;
+}
+.app[data-page="editor"] .editor-reset-note {
+    grid-column: 1/-1;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--muted);
+}
+.app[data-page="editor"] .modifier-chips {
+    flex-wrap: wrap;
+    margin: 0;
+    gap: 4px;
+}
+.app[data-page="editor"] .modifier-chip {
+    min-width: 34px;
+    padding: 6px 8px;
+    font-size: 13px;
+}
+.app[data-page="editor"] .keycode-picker-button {
+    min-width: 76px;
+    padding: 7px 12px;
+    overflow-wrap: anywhere;
+}
+.app[data-page="editor"] .keycode-picker-button::after {
+    content: "▾";
+    font-size: 0.7em;
+    color: var(--muted);
+    margin-left: 8px;
+}
+.app[data-page="editor"] .editor-row > .button {
+    font-size: 12px;
+    white-space: normal;
+    padding: 7px 9px;
+}
+.app[data-page="editor"] .icon-button {
+    min-height: 32px;
+}
+@media (max-width: 730px) {
+    .app[data-page="editor"] .toolbar {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 9px;
+    }
+    .app[data-page="editor"] .toolbar-actions {
+        margin: 0;
+        justify-content: flex-start;
+    }
+    .app[data-page="editor"] .action-bar {
+        align-items: flex-start;
+    }
+    .app[data-page="editor"] .workspace {
+        padding-top: 14px;
+    }
+}
+@media (max-width: 410px) {
+    .app[data-page="editor"] .status-pill {
+        display: none;
+    }
+    .app[data-page="editor"] .toolbar-actions {
+        flex-wrap: wrap;
+    }
+    .app[data-page="editor"] .toolbar-actions .button {
+        font-size: 12px;
+        padding: 7px 8px;
+    }
+    .app[data-page="editor"] .action-bar,
+    .app[data-page="editor"] .editor-container > .card {
+        padding: 10px;
+    }
+    .app[data-page="editor"] .action-buttons {
+        gap: 6px;
+    }
+    .app[data-page="editor"] .action-buttons .button {
+        font-size: 12px;
+        padding: 8px;
+    }
+}
+
+/* One ordinary key uses the full dock; only real dual-layer keys share it. */
+.app[data-page="editor"] .editor-card {
+    grid-template-columns: minmax(0, 1fr);
+}
+.app[data-page="editor"] .editor-card:has(.editor-divider) {
+    grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+}
+.draft-file-note {
+    flex-basis: 100%;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+dialog.modal-overlay {
+    margin: 0;
+    border: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    color: var(--ink);
+}
+dialog.modal-overlay::backdrop {
+    background: transparent;
+}
+@media (min-width: 731px) {
+    .app[data-page="editor"] .toolbar {
+        gap: 5px 20px;
+        margin-bottom: 8px;
+    }
+    .editor-heading {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+    }
+    .app[data-page="editor"] .toolbar-actions {
+        grid-column: 2;
+        grid-row: 1;
+    }
+    .editor-mode {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: end;
+    }
+}
+
+/* Task 09D: only secondary surfaces; no changes to board, landing or guide. */
+dialog.modal-overlay .modal-card,
+dialog.picker-card,
+dialog.snapshot-preview {
+    color: var(--ink);
+    font-family: inherit;
+    line-height: 1.45;
+    max-height: calc(100dvh - 32px);
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    overflow-wrap: anywhere;
+}
+dialog.modal-overlay {
+    padding: 16px;
+}
+dialog.modal-overlay .modal-card,
+dialog.picker-card,
+dialog.snapshot-preview {
+    padding: clamp(14px, 3vw, 26px);
+}
+dialog.modal-overlay .modal-card > p + p,
+dialog.modal-overlay .modal-card > p + label,
+dialog.modal-overlay .modal-card > label + p,
+dialog.modal-overlay .modal-card > [role="status"]:not(:empty) {
+    margin-top: 0.7rem;
+}
+dialog.modal-overlay .modal-card button,
+dialog.picker-card button,
+dialog.snapshot-preview button {
+    white-space: normal;
+}
+dialog.modal-overlay .modal-buttons,
+dialog.snapshot-preview .modal-buttons {
+    align-items: center;
+}
+dialog.modal-overlay .choice-action {
+    color: var(--accent-text);
+    border-color: var(--accent);
+}
+dialog.modal-overlay .diagnostic-choice {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    padding-block: 0.2em;
+}
+.modal-card:has(> .rgb-size-summary) {
+    max-width: 38rem;
+}
+.rgb-size-summary {
+    width: 100%;
+    margin-block: 0.8rem;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+.rgb-size-summary caption {
+    padding-bottom: 0.35rem;
+    text-align: start;
+    font-weight: 600;
+}
+.rgb-size-summary thead th,
+.rgb-size-summary tbody th {
+    overflow-wrap: normal;
+}
+@media (max-width: 34rem) {
+    .rgb-size-summary {
+        font-size: 0.8125rem;
+    }
+    .rgb-size-summary tr :is(th, td) {
+        padding-inline: 0.2rem;
+    }
+}
+.rgb-size-summary thead {
+    background: var(--chip);
+}
+.rgb-size-summary :is(th, td) {
+    padding: 0.35rem 0.45rem;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+}
+:is(
+        dialog.modal-overlay,
+        dialog.snapshot-preview,
+        dialog.picker-card,
+        .test-area
+    )
+    :is(button, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+dialog.snapshot-preview .file-pick {
+    display: inline-block;
+    position: relative;
+    justify-self: start;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--chip);
+    color: var(--ink);
+    padding: 0.38rem 0.8rem;
+    font-weight: 600;
+}
+.file-pick:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+dialog.snapshot-preview input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+dialog.snapshot-preview .file-name {
+    color: var(--muted);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+dialog.snapshot-preview .snapshot-preview-results {
+    margin-top: 0.75rem;
+}
+dialog.snapshot-preview .snapshot-preview-table {
+    table-layout: fixed;
+}
+dialog.snapshot-preview .snapshot-preview-table :is(td, th) {
+    vertical-align: top;
+}
+.test-area .test-header {
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+}
+.test-area .test-hint {
+    flex: 1 1 14rem;
+}
+.test-area #tester-close {
+    margin-top: 0.6rem;
+}
+.toast-container {
+    width: min(34rem, calc(100% - 24px));
+}
+.toast {
+    overflow-wrap: anywhere;
+}
+@media (max-width: 390px), (max-height: 420px) {
+    dialog.modal-overlay {
+        padding: 8px;
+    }
+    dialog.modal-overlay .modal-card,
+    dialog.snapshot-preview,
+    dialog.picker-card {
+        max-height: calc(100dvh - 16px);
+    }
+    dialog.snapshot-preview .snapshot-preview-table :is(td, th) {
+        padding: 0.25em;
+    }
+}
+
+/* Assignment controls describe the selected layer; no keyboard geometry changes. */
+.app[data-page="editor"] .assignment-label,
+.app[data-page="editor"] .assignment-hint {
+    flex-basis: 100%;
+    margin: 0;
+}
+.app[data-page="editor"] .assignment-label {
+    font-size: 13px;
+    font-weight: 750;
+    margin-top: 5px;
+}
+.app[data-page="editor"] .assignment-hint,
+.app[data-page="editor"] .draft-destination small {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.app[data-page="editor"] .editor-row button {
+    max-width: 100%;
+    min-height: 34px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.app[data-page="editor"] .modifier-chip[aria-pressed="true"]::before {
+    content: "✓ " / "";
+}
+.app[data-page="editor"] .single-chip[aria-pressed="true"] {
+    border-color: var(--accent-text);
+    color: var(--accent-text);
+}
+.app[data-page="editor"] .editor-row button:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+}
+.app[data-page="editor"] .action-bar .action-buttons {
+    align-items: start;
+    gap: 8px 16px;
+    flex: 1 1 100%;
+}
+.app[data-page="editor"] .draft-destination {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    flex: 1 1 200px;
+    min-width: 0;
+}
+.app[data-page="editor"] .draft-destination button {
+    max-width: 100%;
+}

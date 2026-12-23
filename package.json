@@ -13,7 +13,9 @@
         "test": "vitest run",
         "lint": "prettier --check . && pnpm typecheck",
         "format": "prettier --write .",
-        "typecheck": "pnpm --filter @nuphy-legacy/core build && pnpm --filter @nuphy-legacy/web exec tsc --noEmit"
+        "typecheck": "pnpm --filter @nuphy-legacy/core build && pnpm --filter @nuphy-legacy/web exec tsc --noEmit && tsc --noEmit -p packages/core/diagnostic",
+        "build:rgb-reader": "tsc -p packages/core/diagnostic",
+        "build:private": "pnpm --filter @nuphy-legacy/core build && pnpm --filter @nuphy-legacy/web build:private"
     },
     "devDependencies": {
         "@types/node": "^22.15.0",

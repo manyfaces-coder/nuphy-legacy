@@ -1,9 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { n } from "./tinydom.js";
 
-let activeLanguage = navigator.language?.toLowerCase().startsWith("ru")
-    ? "ru"
-    : "en";
+const preferenceKey = "nuphy-legacy.ui-language";
+function supported(value) {
+    return value === "ru" || value === "en";
+}
+function initialLanguage() {
+    try {
+        const saved = window.localStorage.getItem(preferenceKey);
+        if (supported(saved)) return saved;
+    } catch {
+        // Storage can be unavailable or disabled.
+    }
+    return /^ru(?:-|$)/i.test(globalThis.navigator?.language ?? "")
+        ? "ru"
+        : "en";
+}
+let activeLanguage = initialLanguage();
 const bindings = new WeakMap();
 
 export function language() {
@@ -29,11 +42,33 @@ export function localizedText(element, en, ru) {
 }
 
 function switchLanguage(next) {
-    if ((next !== "en" && next !== "ru") || next === activeLanguage) return;
+    if (!supported(next)) return;
+    try {
+        window.localStorage.setItem(preferenceKey, next);
+    } catch {
+        // Keep this session usable even if preferences cannot be written.
+    }
+    if (next === activeLanguage) return;
+    const panel = document.querySelector(
+        "dialog.modal-overlay[open],dialog.picker-card[open],dialog.snapshot-preview[open]",
+    );
+    const scrollers = panel
+        ? [
+              panel,
+              ...panel.querySelectorAll(
+                  ".modal-card,.picker-groups,.effect-grid,.read-diagnostic-report",
+              ),
+          ]
+        : [];
+    const offsets = scrollers.map((el) => [el, el.scrollTop, el.scrollLeft]);
     activeLanguage = next;
     applyDocumentLanguage();
     for (const element of document.querySelectorAll("[data-ui-language]")) {
         bindings.get(element)?.(activeLanguage);
+    }
+    for (const [el, top, left] of offsets) {
+        el.scrollTop = top;
+        el.scrollLeft = left;
     }
 }
 

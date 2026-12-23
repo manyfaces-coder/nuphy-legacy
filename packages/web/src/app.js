@@ -20,10 +20,14 @@
 import "@fontsource/nunito/500.css";
 import "@fontsource/nunito/800.css";
 import "./app.css";
+import "./editor.css";
 
+import { ConnectionAttempt } from "./connection.js";
 import { LIGHTING_EFFECTS } from "@nuphy-legacy/core";
 import * as bridge from "./bridge.js";
+import edition from "./edition.js";
 import keyboards from "./keyboards.js";
+import { createAir75LandingView } from "./air75LandingView.js";
 import modifiers from "./modifiers.js";
 import {
     PRESET_GROUPS,
@@ -33,7 +37,13 @@ import {
 } from "./presets.js";
 import { g, n } from "./tinydom.js";
 import { air75GuideTitle, openAir75Guide } from "./air75Guide.js";
-import { copy, fileProblem, keyboardProblem } from "./workflowCopy.js";
+import {
+    copy,
+    effectLabelRu,
+    fileProblem,
+    keyboardProblem,
+    connectionMessage,
+} from "./workflowCopy.js";
 import { presetCopy } from "./presetCopy.js";
 import {
     applyDocumentLanguage,
@@ -59,6 +69,7 @@ class Config {
         );
     }
     setRemap(mode, incoming) {
+        edition?.invalidate();
         this.resetUndo = null;
         if (mode === "mac") {
             this.macRemap = incoming;
@@ -83,6 +94,7 @@ class Config {
         return true;
     }
     unmarshall(config, explicitEmpty = []) {
+        edition?.invalidate();
         this.resetUndo = null;
         this.winRemap = config.keys ?? {};
         this.macRemap = config.mackeys ?? {};
@@ -149,15 +161,22 @@ function editorButton(en, ru, action, className) {
     );
 }
 
-function toast(message, kind = "info", timeout = 4000) {
+function toastRegion() {
     let container = g(".toast-container");
     if (!container) {
         container = n("div", (e) => {
             e.className = "toast-container";
+            e.setAttribute("role", "status");
+            e.setAttribute("aria-live", "polite");
+            e.setAttribute("aria-relevant", "additions text");
         });
         document.body.appendChild(container);
     }
-    container.appendChild(
+    return container;
+}
+
+function toast(message, kind = "info", timeout = 4000) {
+    toastRegion().appendChild(
         n("div", (e) => {
             e.className = `toast ${kind}`;
             if (Array.isArray(message)) localizedText(e, ...message);
@@ -167,39 +186,138 @@ function toast(message, kind = "info", timeout = 4000) {
     );
 }
 
-function modal(build, onDismiss) {
-    let overlay = n("div", (e) => {
+let editorPanelSequence = 0;
+// A menu item may have been folded or replaced while a file was read.
+function returnToControl(opener, menu) {
+    if (g("dialog[open]")) return;
+    const usable = (el) =>
+        el &&
+        el.isConnected !== false &&
+        el !== document.body &&
+        el !== document.documentElement &&
+        !el.disabled &&
+        (!el.checkVisibility || el.checkVisibility());
+    const current = opener?.id ? g("#" + opener.id) : null;
+    const group = menu ? g("#" + menu) : null;
+    for (const el of [
+        current,
+        opener,
+        group,
+        g(".landing-connect"),
+        g("#editor-tools"),
+        guideEntry,
+        g("#app-language"),
+    ]) {
+        if (usable(el)) {
+            el.focus({ preventScroll: true });
+            return;
+        }
+    }
+}
+
+function containPanelTab(e, panel, heading) {
+    if (e.key !== "Tab" || e.altKey || e.metaKey || e.ctrlKey) return;
+    const controls = [
+        ...panel.querySelectorAll(
+            "button,input,select,textarea,a[href],[tabindex]",
+        ),
+    ].filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
+    if (!controls.length) return;
+    const first = controls[0],
+        last = controls.at(-1);
+    if (e.shiftKey && [heading, first].includes(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+    }
+}
+
+const sessionPanelCallbacks = new Set();
+function modal(
+    build,
+    onDismiss,
+    { opener = document.activeElement, onSessionEnd } = {},
+) {
+    const token = bridge.currentSession();
+    const menu =
+        opener
+            ?.closest?.(".editor-menu-panel")
+            ?.getAttribute("aria-labelledby") ||
+        (opener?.id &&
+        /^(editor-(import|check|export)|editor-save)/.test(opener.id)
+            ? "editor-files"
+            : null);
+    const overlay = n("dialog", (e) => {
         e.className = "modal-overlay";
-        const dismiss = () => {
-            onDismiss?.();
-            e.remove();
-        };
-        e.onclick = (ev) => {
-            if (ev.target === e) dismiss();
-        };
-        e.appendChild(
-            n("div", (card) => {
-                card.className = "modal-card card";
-                build(card, dismiss);
-            }),
-        );
     });
+    const sessionEnd = () => {
+        if (token === bridge.currentSession()) return;
+        if (onSessionEnd) onSessionEnd();
+        else dismiss();
+    };
+    let closed = false;
+    const dismiss = () => {
+        if (closed) return;
+        closed = true;
+        sessionPanelCallbacks.delete(sessionEnd);
+        overlay.close();
+        overlay.remove();
+        onDismiss?.();
+        returnToControl(opener, menu);
+    };
+    const card = n("div", (e) => {
+        e.className = "modal-card card";
+    });
+    const seq = ++editorPanelSequence;
+    build(card, dismiss);
+    const heading = card.querySelector?.("h3");
+    if (heading) {
+        heading.id = "editor-tool-title-" + seq;
+        heading.tabIndex = -1;
+        overlay.setAttribute("aria-labelledby", heading.id);
+    }
+    overlay.appendChild(card);
+    overlay.oncancel = (e) => {
+        e.preventDefault();
+        dismiss();
+    };
+    overlay.onkeydown = (e) => containPanelTab(e, overlay, heading);
+    let outside = false;
+    overlay.onpointerdown = (e) => {
+        outside = e.target === overlay && e.button === 0;
+    };
+    overlay.onpointercancel = () => {
+        outside = false;
+    };
+    overlay.onclick = (e) => {
+        if (outside && e.target === overlay) dismiss();
+        outside = false;
+    };
     document.body.appendChild(overlay);
+    if (window.keyboardInfo !== null) sessionPanelCallbacks.add(sessionEnd);
+    overlay.showModal();
+    heading?.focus({ preventScroll: true });
     return overlay;
 }
 
-function showErrorPanel(title, detail) {
+function showErrorPanel(title, detail, opener) {
     // Render trusted UI copy only, not raw parser or browser exceptions.
-    modal((card, close) => {
-        card.appendChild(n("h3", (h) => localizedText(h, ...title)));
-        card.appendChild(n("p", (p) => localizedText(p, ...detail)));
-        card.appendChild(
-            n("p", (row) => {
-                row.className = "modal-buttons";
-                row.appendChild(editorButton(...copy.close, close));
-            }),
-        );
-    });
+    modal(
+        (card, close) => {
+            card.appendChild(n("h3", (h) => localizedText(h, ...title)));
+            card.appendChild(n("p", (p) => localizedText(p, ...detail)));
+            card.appendChild(
+                n("p", (row) => {
+                    row.className = "modal-buttons";
+                    row.appendChild(editorButton(...copy.close, close));
+                }),
+            );
+        },
+        undefined,
+        { opener },
+    );
 }
 
 // --- keycode picker -----------------------------------------------------
@@ -335,14 +453,6 @@ function keycodeMatches(name, needle) {
     return aliases !== undefined && aliases.includes(needle);
 }
 
-function setPickerValue(pickerButton, name) {
-    pickerButton.setAttribute("data-value", name);
-    // Choosing a named keycode clears any raw value it replaces.
-    pickerButton.removeAttribute("data-raw");
-    pickerButton.classList.remove("raw");
-    pickerButton.textContent = keycodeLabel(name);
-}
-
 let dismissKeycodePicker;
 
 function openKeycodePicker(alt) {
@@ -393,11 +503,14 @@ function openKeycodePicker(alt) {
             return;
         }
         dismiss(false);
-        setPickerValue(selector, name);
-        updateKeymap(alt);
+        editAssignment(alt, { key: name });
         restoreFocus();
     };
     dialog.onkeydown = (event) => {
+        if (event.key === "Tab") {
+            containPanelTab(event, dialog);
+            return;
+        }
         if (event.key !== "Escape" || event.isComposing) return;
         event.preventDefault();
         dismiss();
@@ -440,8 +553,8 @@ function openKeycodePicker(alt) {
             help.className = "picker-help";
             localizedText(
                 help,
-                "Type to filter. Use Up/Down to move, Enter to select and Escape to cancel.",
-                "Введи запрос. Вверх/вниз перемещают фокус, Enter выбирает, Esc отменяет.",
+                "Search by name or code (e.g. Esc or 0x29000000). ↑/↓ to move, Enter to select, Esc to cancel.",
+                "Ищи по названию или коду (Esc или 0x29000000). ↑/↓ — переход, Enter — выбор, Esc — отмена.",
             );
         }),
     );
@@ -493,13 +606,30 @@ function openKeycodePicker(alt) {
         tabResult = undefined;
         const needle = filter.trim().toLowerCase();
         for (const group of groupKeycodes(keycodes)) {
-            const names = group.names.filter((name) =>
-                keycodeMatches(name, needle),
+            const names = group.names.filter(
+                (name) =>
+                    keycodeMatches(name, needle) ||
+                    (needle !== "" &&
+                        [
+                            String(keycodes[name]),
+                            keycodes[name].toString(16).padStart(8, "0"),
+                            "0x" + keycodes[name].toString(16).padStart(8, "0"),
+                        ].includes(needle)),
             );
             if (names.length === 0) continue;
             groupsContainer.appendChild(
                 n("h4", (h) => {
-                    h.textContent = group.title;
+                    const ru = {
+                        "Letters": "Буквы",
+                        "Numbers": "Цифры",
+                        "Function keys": "Функциональные клавиши",
+                        "Modifiers": "Модификаторы",
+                        "Navigation & editing": "Навигация и редактирование",
+                        "Punctuation": "Знаки препинания",
+                        "Backlight": "Подсветка",
+                        "Media & system": "Медиа и система",
+                    };
+                    localizedText(h, group.title, ru[group.title]);
                 }),
             );
             groupsContainer.appendChild(
@@ -516,6 +646,9 @@ function openKeycodePicker(alt) {
                                 item.setAttribute("aria-current", "true");
                             item.setAttribute("data-value", name);
                             item.textContent = keycodeLabel(name);
+                            item.title =
+                                "0x" +
+                                keycodes[name].toString(16).padStart(8, "0");
                             item.tabIndex = -1;
                             item.onclick = () => pick(name);
                             item.onfocus = () => setTabResult(item);
@@ -579,45 +712,135 @@ function openKeycodePicker(alt) {
     input.focus();
 }
 
+function paintCapture(control, locale) {
+    const listening = control.getAttribute("aria-pressed") === "true";
+    control.textContent =
+        locale === "ru"
+            ? listening
+                ? "Жду нажатия…"
+                : "Нажать клавишу"
+            : listening
+              ? "Listening…"
+              : "Press a key";
+}
+
 function startKeyCapture(alt, captureButton) {
     if (!canEditKey(window.currentKey) || window.keyboardInfo === null) return;
     if (window.captureCleanup) {
         window.captureCleanup();
     }
+    // Mouse, keyboard and programmatic activation all get one explicit owner.
+    // The selected keycap is also a valid focus target for grid-based capture.
+    captureButton.focus({ preventScroll: true });
+    const keycap = g("#" + window.currentKey.id);
+    const owns = (target) =>
+        target === captureButton || (keycap !== null && target === keycap);
+    const leave = (event) => {
+        if (!owns(event.target)) cleanup();
+    };
+    const leavingFocus = (event) => {
+        if (!owns(event.relatedTarget)) cleanup();
+    };
+    const visibility = () => {
+        if (document.hidden) cleanup();
+    };
+    const lifetime = new AbortController();
     captureButton.classList.add("listening");
-    captureButton.innerHTML = "…";
+    captureButton.setAttribute("aria-pressed", "true");
+    paintCapture(captureButton, language());
 
     let timeoutID;
     let cleanup = () => {
+        if (window.captureCleanup !== cleanup) return;
+        lifetime.abort();
         document.removeEventListener("keydown", handler, true);
         clearTimeout(timeoutID);
         captureButton.classList.remove("listening");
-        captureButton.innerHTML = "⌨";
+        captureButton.setAttribute("aria-pressed", "false");
+        paintCapture(captureButton, language());
         window.captureCleanup = null;
     };
+    let pendingModifier = null;
     let handler = (ev) => {
         if (window.captureCleanup !== cleanup) return;
+        if (
+            !owns(ev.target) ||
+            !owns(document.activeElement) ||
+            document.hidden
+        ) {
+            cleanup();
+            return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
+        // On a modifier press the next nonmodifier distinguishes a chord
+        // from a standalone modifier. Releasing that modifier alone selects it.
+        const isModifier = /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(
+            ev.code,
+        );
+        if (isModifier && ev.type !== "keyup") {
+            pendingModifier = ev.code;
+            return;
+        }
         cleanup();
+        if (ev.code === "Escape" || ev.key === "Escape") return;
         let name = Object.hasOwn(CAPTURE_CODE_MAP, ev.code)
             ? CAPTURE_CODE_MAP[ev.code]
             : null;
         let selector = g(alt ? "#keycode-selector-alt" : "#keycode-selector");
         if (!name || !selector) {
-            toast(`No mapping for the "${ev.code}" key.`, "warning");
+            toast(
+                [
+                    "No mapping for this key.",
+                    "Для этой клавиши нет назначения.",
+                ],
+                "warning",
+            );
             return;
         }
         let keycodes = keyboards[window.keyboardInfo.kind].keycodes;
         if (!Object.hasOwn(keycodes, name)) {
-            toast(`"${name}" is not available on this keyboard.`, "warning");
+            toast(
+                [
+                    "This code is not available on this keyboard.",
+                    "Этот код недоступен для данной клавиатуры.",
+                ],
+                "warning",
+            );
             return;
         }
-        setPickerValue(selector, name);
-        updateKeymap();
-        toast(`Captured “${name}”.`, "success", 2000);
+        const held = Object.keys(modifiers).filter((id) => ev[id + "Key"]);
+        // A bare captured output retains the visible chips, just like the picker.
+        // A physically held chord supplies its own complete modifier set.
+        editAssignment(alt, {
+            key: name,
+            ...(held.length ? { modifiers: held } : {}),
+        });
+        g(alt ? "#editor-capture-alt" : "#editor-capture")?.focus({
+            preventScroll: true,
+        });
+        toast(
+            [`Captured “${name}”.`, `Выбран код «${name}».`],
+            "success",
+            2000,
+        );
     };
     window.captureCleanup = cleanup;
+    const watch = { capture: true, signal: lifetime.signal };
+    document.addEventListener("pointerdown", leave, watch);
+    document.addEventListener("click", leave, watch);
+    document.addEventListener("focusin", leave, watch);
+    document.addEventListener("focusout", leavingFocus, watch);
+    document.addEventListener("visibilitychange", visibility, watch);
+    window.addEventListener("blur", cleanup, { signal: lifetime.signal });
+    window.addEventListener("pagehide", cleanup, { signal: lifetime.signal });
+    document.addEventListener(
+        "keyup",
+        (event) => {
+            if (event.code === pendingModifier) handler(event);
+        },
+        watch,
+    );
     document.addEventListener("keydown", handler, true);
     timeoutID = setTimeout(cleanup, 5000);
 }
@@ -680,32 +903,137 @@ function computeDiff() {
 
 // --- device operations --------------------------------------------------
 
+// Presentation follows the bridge session; it never starts or delays a HID operation.
+const connectionLabels = {
+    idle: ["Not connected", "Без подключения"],
+    choosing: ["Choosing keyboard…", "Выбор клавиатуры…"],
+    reading: ["Reading layout…", "Читаем раскладку…"],
+    success: ["Layout loaded", "Раскладка загружена"],
+    cancelled: ["No keyboard selected", "Клавиатура не выбрана"],
+    error: ["Connection failed", "Ошибка подключения"],
+    disconnected: ["Disconnected", "Связь прервана"],
+};
+const landingTitle = ["USB connection", "Подключение по USB"];
+let phase = "idle";
+let phaseTitle = landingTitle;
+let phaseDetail;
+let refreshLanding = () => {};
+let activeAttempt = null;
+
+let failure = null;
+function setConnectionPhase(next, title = landingTitle, detail, report = null) {
+    failure = report;
+    phase = next;
+    phaseTitle = title;
+    phaseDetail = detail;
+    refreshLanding(language());
+}
+
+// Both layouts have already been read before any visual dwell starts. Hidden
+// tabs and canceled sessions skip it. Never wait on animationend or a frame.
+function presentationHold(attempt, ms) {
+    if (ms <= 0 || document.visibilityState !== "visible") return;
+    return new Promise((resolve) => {
+        const finish = () => {
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", visibility);
+            attempt.finishHold = null;
+            resolve();
+        };
+        const visibility = () => {
+            if (document.visibilityState !== "visible") finish();
+        };
+        const timer = setTimeout(finish, ms);
+        attempt.finishHold = finish;
+        document.addEventListener("visibilitychange", visibility);
+    });
+}
+
+function showConnectionFailure(report) {
+    const state =
+        report.outcome === "cancelled"
+            ? "cancelled"
+            : report.reason === "disconnected"
+              ? "disconnected"
+              : "error";
+    setConnectionPhase(
+        state,
+        state === "error" ? copy.keyboardError : landingTitle,
+        undefined,
+        report,
+    );
+}
+
 async function connectKeyboard(event) {
+    if (activeAttempt || window.keyboardInfo || event.currentTarget.disabled)
+        return;
     event.currentTarget.disabled = true;
-    const pending = bridge.connect();
-    const token = bridge.currentSession();
+    // No await, timer, or render before the single user-gesture chooser.
+    const trace = new ConnectionAttempt();
+    const pending = bridge.connect(trace);
+    const attempt = { trace, token: bridge.currentSession(), finishHold: null };
+    activeAttempt = attempt;
+    const owns = () =>
+        activeAttempt === attempt && attempt.token === bridge.currentSession();
+    setConnectionPhase("choosing");
     let info;
     try {
         info = await pending;
-        if (token !== bridge.currentSession()) return;
-        const current = info && (await bridge.readCurrentRemaps());
-        if (token !== bridge.currentSession()) return;
-        // Publish a new editor session only after both reads complete.
-        window.keyboardInfo = current ? info : null;
+        if (!owns()) return;
+        if (!info) {
+            showConnectionFailure(trace.report());
+            return;
+        }
+        setConnectionPhase("reading");
+        const started = performance.now();
+        trace.at("reservation");
+        const current = await bridge.readCurrentRemaps(trace);
+        if (!owns()) return;
+        if (!current) {
+            trace.fail("stale");
+            throw new Error("No current keymaps.");
+        }
+        if (
+            document.visibilityState === "visible" &&
+            window.matchMedia?.("(prefers-reduced-motion: no-preference)")
+                ?.matches
+        ) {
+            await presentationHold(
+                attempt,
+                360 - (performance.now() - started),
+            );
+        }
+        if (!owns()) return;
+        setConnectionPhase("success", landingTitle, [
+            "Both layouts have been read. Opening the editor…",
+            "Обе раскладки прочитаны. Открываем редактор…",
+        ]);
+        await presentationHold(attempt, 240);
+        if (!owns()) return;
+        trace.at("editor");
+        // Publish device state and the matching draft together.
+        window.keyboardInfo = info;
         window.currentKey = null;
         keyTabStop.win = keyTabStop.mac = null;
-        window.deviceState = current ?? { keys: {}, mackeys: {} };
-        window.config.unmarshall(structuredClone(window.deviceState));
+        window.deviceState = current;
+        window.config.unmarshall(structuredClone(current));
+        render();
     } catch (err) {
-        if (token !== bridge.currentSession()) return;
+        if (!owns()) return;
         bridge.invalidateKeyboard();
-        window.keyboardInfo = null;
-        showErrorPanel(
-            info ? copy.readError : copy.keyboardError,
-            keyboardProblem(err),
-        );
+        if (trace.stage === "editor") {
+            window.keyboardInfo = null;
+            window.deviceState = null;
+            render();
+        }
+        showConnectionFailure(trace.report(err));
+    } finally {
+        // An old settlement may not unlock (or otherwise repaint) a newer attempt.
+        if (activeAttempt === attempt) {
+            activeAttempt = null;
+            refreshLanding(language());
+        }
     }
-    render();
 }
 
 function disabledWriteButton(en, ru = en) {
@@ -727,59 +1055,122 @@ function revertChanges() {
     ) {
         return;
     }
-    window.config.unmarshall(structuredClone(window.deviceState));
-    window.currentKey = null;
-    toast(copy.reverted, "info", 2500);
-    render();
+    const session = bridge.currentSession();
+    let open = true;
+    modal(
+        (card, close) => {
+            card.appendChild(
+                words("h3", "", "Undo all edits?", "Отменить все правки?"),
+            );
+            card.appendChild(
+                words(
+                    "p",
+                    "",
+                    ...(edition?.undoNote ?? [
+                        "Both draft layouts will return to the start of this session. Your keyboard will stay unchanged.",
+                        "Обе раскладки черновика вернутся к началу сеанса. Клавиатура не изменится.",
+                    ]),
+                ),
+            );
+            card.appendChild(
+                n("p", (row) => {
+                    row.className = "modal-buttons";
+                    const cancel = editorButton(
+                        "Keep editing",
+                        "Продолжить редактирование",
+                        close,
+                    );
+                    cancel.id = "editor-cancel-undo-all";
+                    const confirm = editorButton(
+                        "Undo all edits",
+                        "Отменить все правки",
+                        () => {
+                            if (
+                                !open ||
+                                !window.keyboardInfo ||
+                                bridge.currentSession() !== session
+                            )
+                                return;
+                            close();
+                            window.config.unmarshall(
+                                structuredClone(window.deviceState),
+                            );
+                            window.currentKey = null;
+                            toast(copy.reverted, "info", 2500);
+                            render();
+                            g("#editor-mode-" + window.mode)?.focus({
+                                preventScroll: true,
+                            });
+                        },
+                    );
+                    confirm.id = "editor-confirm-undo-all";
+                    row.append(cancel, confirm);
+                }),
+            );
+        },
+        () => {
+            open = false;
+        },
+        { opener: g("#editor-undo-all") },
+    );
 }
 
-function chooseBracketIds(onChoose) {
-    modal((card, close) => {
-        card.appendChild(
-            n("h3", (h) =>
-                localizedText(
-                    h,
-                    "Which bracket keys did you mean?",
-                    "Как обозначены клавиши со скобками?",
+function chooseBracketIds(onChoose, opener) {
+    modal(
+        (card, close) => {
+            card.appendChild(
+                n("h3", (h) =>
+                    localizedText(
+                        h,
+                        "Which bracket keys did you mean?",
+                        "Как обозначены клавиши со скобками?",
+                    ),
                 ),
-            ),
-        );
-        card.appendChild(
-            n("p", (p) => {
-                localizedText(
-                    p,
-                    "Older Air75 exports used rbracket for [ and lbracket for ]. Choose Old Nupsi to preserve those positions, or Literal IDs for lbracket = [ and rbracket = ].",
-                    "В старых профилях Air75 код rbracket обозначал [, а lbracket — ]. Выбери «Старый Nupsi» для таких файлов или «Буквальные коды», если lbracket = [ и rbracket = ].",
-                );
-            }),
-        );
-        card.appendChild(
-            n("p", (p) => {
-                localizedText(
-                    p,
-                    "This replaces the local draft and applies to both modes. Output keys stay unchanged. Cancel if unsure or if the modes use different conventions.",
-                    "Профиль заменит локальный черновик обеих раскладок. Выходные коды не изменятся. Если не уверен или правила в раскладках разные, нажми «Отмена».",
-                );
-            }),
-        );
-        card.appendChild(
-            n("p", (row) => {
-                row.className = "modal-buttons";
-                row.appendChild(editorButton(...copy.cancel, close));
-                for (const [en, ru, ids] of [
-                    ["Old Nupsi", "Старый Nupsi", "nupsi-legacy"],
-                    ["Literal IDs", "Буквальные коды", "literal"],
-                ]) {
-                    row.appendChild(
-                        editorButton(en, ru, () => {
-                            close();
-                            onChoose(ids);
-                        }),
+            );
+            card.appendChild(
+                n("p", (p) => {
+                    localizedText(
+                        p,
+                        "Older Air75 exports used rbracket for [ and lbracket for ]. Choose Old Nupsi to preserve those positions, or Literal IDs for lbracket = [ and rbracket = ].",
+                        "В старых профилях Air75 код rbracket обозначал [, а lbracket — ]. Выбери «Старый Nupsi» для таких файлов или «Буквальные коды», если lbracket = [ и rbracket = ].",
                     );
-                }
-            }),
-        );
-    });
+                }),
+            );
+            card.appendChild(
+                n("p", (p) => {
+                    localizedText(
+                        p,
+                        "This replaces the local draft and applies to both modes. Output keys stay unchanged. Cancel if unsure or if the modes use different conventions.",
+                        "Профиль заменит локальный черновик обеих раскладок. Выходные коды не изменятся. Если не уверен или правила в раскладках разные, нажми «Отмена».",
+                    );
+                }),
+            );
+            card.appendChild(
+                n("p", (row) => {
+                    row.className = "modal-buttons";
+                    row.appendChild(editorButton(...copy.cancel, close));
+                    for (const [en, ru, ids] of [
+                        ["Old Nupsi", "Старый Nupsi", "nupsi-legacy"],
+                        ["Literal IDs", "Буквальные коды", "literal"],
+                    ]) {
+                        row.appendChild(
+                            editorButton(
+                                en,
+                                ru,
+                                () => {
+                                    close();
+                                    onChoose(ids);
+                                },
+                                "button choice-action",
+                            ),
+                        );
+                    }
+                }),
+            );
+        },
+        undefined,
+        { opener },
+    );
 }
 
 let profileOpenRevision = 0;
@@ -790,7 +1181,7 @@ function isCurrentProfileOpen(token, revision) {
     );
 }
 
-function loadProfile(value, token, revision, bracketIds) {
+function loadProfile(value, token, revision, bracketIds, opener) {
     if (!isCurrentProfileOpen(token, revision)) return;
     try {
         const { profile, explicitEmpty } = bridge.validateConfig(
@@ -801,33 +1192,40 @@ function loadProfile(value, token, revision, bracketIds) {
         window.currentKey = null;
         render();
         toast(copy.loaded, "success");
+        returnToControl(opener, "editor-files");
     } catch (err) {
         if (err instanceof bridge.AmbiguousBracketsError) {
-            chooseBracketIds((ids) => loadProfile(value, token, revision, ids));
+            chooseBracketIds(
+                (ids) => loadProfile(value, token, revision, ids, opener),
+                opener,
+            );
         } else {
             showErrorPanel(
                 copy.invalidYaml,
                 fileProblem(err, copy.yamlProfile),
+                opener,
             );
         }
     }
 }
 
-async function openConfigFile(file, token, revision) {
+async function openConfigFile(file, token, revision, opener) {
     try {
-        loadProfile(await file.text(), token, revision);
+        loadProfile(await file.text(), token, revision, undefined, opener);
     } catch {
         if (isCurrentProfileOpen(token, revision))
-            showErrorPanel(copy.invalidYaml, copy.yamlRead);
+            showErrorPanel(copy.invalidYaml, copy.yamlRead, opener);
     }
 }
 
-function pickConfigFile() {
+function pickConfigFile(event) {
+    const opener = event?.currentTarget;
     if (window.keyboardInfo === null) {
         toast(copy.connectToOpen, "warning");
         return;
     }
     const token = bridge.currentSession();
+    edition?.invalidate();
     const revision = ++profileOpenRevision;
     let input = n("input", (e) => {
         e.setAttribute("type", "file");
@@ -838,7 +1236,7 @@ function pickConfigFile() {
         );
         e.onchange = () => {
             if (input.files.length !== 0) {
-                return openConfigFile(input.files[0], token, revision);
+                return openConfigFile(input.files[0], token, revision, opener);
             }
         };
     });
@@ -866,12 +1264,15 @@ async function exportSnapshot() {
         if (token === bridge.currentSession())
             showErrorPanel(
                 copy.snapshotExportFailed,
-                downloading ? copy.downloadProblem : keyboardProblem(err),
+                downloading
+                    ? copy.downloadProblem
+                    : (edition?.problem(err) ?? keyboardProblem(err)),
             );
     }
 }
 
-function pickSnapshot() {
+function pickSnapshot(event) {
+    const opener = event?.currentTarget;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".json";
@@ -894,6 +1295,7 @@ function pickSnapshot() {
                 reading
                     ? copy.snapshotRead
                     : fileProblem(err, copy.snapshotFormat),
+                opener,
             );
         }
     };
@@ -975,24 +1377,18 @@ function isRussian() {
     return language() === "ru";
 }
 
-function previewLabels() {
-    return isRussian() ? compareWords.ru : compareWords.en;
-}
-
 const resetWords = {
     en: {
-        clear: "Remove remap",
         undo: "Undo removal",
-        help: "Removes only this local override. Merge keeps the value from the saved snapshot.",
+        help: "Removing an assignment returns just this layer to its base function in the draft. Other keys are unchanged.",
         removed:
-            "Override removed. In Merge this key stays as in the snapshot.",
+            "Assignment removed from this layer. Undo removal restores it until the next edit.",
     },
     ru: {
-        clear: "Снять переназначение",
-        undo: "Вернуть переназначение",
-        help: "Удаляет только это назначение из черновика. При объединении останется значение из сохранённого снимка.",
+        undo: "Отменить удаление",
+        help: "Удаление возвращает базовую функцию только этому слою в черновике. Остальные клавиши не меняются.",
         removed:
-            "Назначение удалено. При объединении клавиша останется как в снимке.",
+            "Назначение этого слоя удалено. Его можно вернуть до следующей правки.",
     },
 };
 
@@ -1070,44 +1466,56 @@ function formatPreviewWord(word, mode) {
     return [...mods, formatPreviewKey(entry.key, mode)].join(" + ");
 }
 
-function renderProfilePreview(container, changes, labels, strategy) {
+// Localize only labels. File inputs, strategy, comparison rows and focus are
+// retained as-is when a language or appearance preference changes.
+function previewText(node, label) {
+    return bindLanguage(node, (locale) => {
+        node.textContent =
+            typeof label === "function"
+                ? label(compareWords[locale], locale)
+                : compareWords[locale][label];
+    });
+}
+
+function renderProfilePreview(container, changes, strategy) {
     container.textContent = "";
-    for (const [mode, title] of [
-        ["win", labels.windows],
-        ["mac", labels.mac],
+    for (const [mode, name] of [
+        ["win", "windows"],
+        ["mac", "mac"],
     ]) {
         container.appendChild(
-            n("h4", (h) => {
-                h.textContent = `${title} (${changes[mode].length})`;
-            }),
+            n("h4", (h) =>
+                previewText(
+                    h,
+                    (labels) => `${labels[name]} (${changes[mode].length})`,
+                ),
+            ),
         );
         if (!changes[mode].length) {
             const skipped =
                 strategy === (mode === "mac" ? "replace-win" : "replace-mac");
             container.appendChild(
-                n(
-                    "p",
-                    (p) =>
-                        (p.textContent = skipped
-                            ? labels.unchanged
-                            : labels.empty),
-                ),
+                n("p", (p) => previewText(p, skipped ? "unchanged" : "empty")),
             );
             continue;
         }
-        const table = n("table", (table) => {
-            table.className = "snapshot-preview-table";
-            table.setAttribute("aria-label", title);
+        const table = n("table", (node) => {
+            node.className = "snapshot-preview-table";
+            bindLanguage(node, (locale) =>
+                node.setAttribute("aria-label", compareWords[locale][name]),
+            );
         });
         const head = n("thead", () => {});
         const header = n("tr", () => {});
-        const headers = [...labels.labels];
-        if (strategy !== "merge") headers[2] = labels.result;
-        for (const title of headers) {
+        for (let i = 0; i < 3; i++) {
             header.appendChild(
                 n("th", (th) => {
                     th.scope = "col";
-                    th.textContent = title;
+                    previewText(th, (labels) =>
+                        i === 2 && strategy !== "merge"
+                            ? labels.result
+                            : labels.labels[i],
+                    );
                 }),
             );
         }
@@ -1123,16 +1531,25 @@ function renderProfilePreview(container, changes, labels, strategy) {
         } of changes[mode]) {
             body.appendChild(
                 n("tr", (row) => {
+                    const beforeText = formatPreviewWord(before, mode);
+                    const afterText = formatPreviewWord(after, mode);
                     for (const value of [
                         `${formatPreviewKey(physicalKey, mode)} (${index})`,
-                        formatPreviewWord(before, mode),
-                        formatPreviewWord(after, mode) +
-                            (fromDefault ? ` (${labels.defaultValue})` : ""),
+                        beforeText,
                     ]) {
                         row.appendChild(
                             n("td", (td) => (td.textContent = value)),
                         );
                     }
+                    row.appendChild(
+                        n("td", (td) =>
+                            previewText(td, (labels) =>
+                                fromDefault
+                                    ? `${afterText} (${labels.defaultValue})`
+                                    : afterText,
+                            ),
+                        ),
+                    );
                 }),
             );
         }
@@ -1141,94 +1558,205 @@ function renderProfilePreview(container, changes, labels, strategy) {
     }
 }
 
-function openProfilePreview() {
-    const labels = previewLabels();
+function openProfilePreview(event) {
+    const opener = event.currentTarget;
     let revision = 0;
-    modal((card, close) => {
-        card.classList.add("snapshot-preview");
-        card.appendChild(n("h3", (h) => (h.textContent = labels.open)));
+    let resultMessage;
+    const dialog = n("dialog", (card) => {
+        card.className = "snapshot-preview modal-card card";
+        card.setAttribute("aria-labelledby", "snapshot-preview-title");
+    });
+    const heading = n("h3", (h) => {
+        h.id = "snapshot-preview-title";
+        h.tabIndex = -1;
+        previewText(h, "open");
+    });
+    dialog.appendChild(heading);
+    const dismiss = () => {
+        revision++;
+        dialog.close();
+    };
+    dialog.oncancel = (e) => {
+        e.preventDefault();
+        dismiss();
+    };
+    dialog.onclose = () => {
+        dialog.remove();
+        returnToControl(opener, "editor-files");
+    };
+    // Match the prior overlay's outside-click dismissal, but do not dismiss
+    // a drag that started inside the dialog.
+    const isOutside = (e) => {
+        if (e.target !== dialog) return false;
+        const bounds = dialog.getBoundingClientRect();
+        return (
+            e.clientX < bounds.left ||
+            e.clientX > bounds.right ||
+            e.clientY < bounds.top ||
+            e.clientY > bounds.bottom
+        );
+    };
+    let backdropPress = false;
+    dialog.onpointerdown = (e) => {
+        backdropPress = e.button === 0 && isOutside(e);
+    };
+    dialog.onpointercancel = () => {
+        backdropPress = false;
+    };
+    dialog.onclick = (e) => {
+        const outsideClick = backdropPress && isOutside(e);
+        backdropPress = false;
+        if (outsideClick) dismiss();
+    };
 
-        const results = n("div", (node) => {
-            node.className = "snapshot-preview-results";
-            node.setAttribute("aria-live", "polite");
+    const results = n("div", (node) => {
+        node.className = "snapshot-preview-results";
+        node.setAttribute("aria-live", "polite");
+        bindLanguage(node, (locale) => {
+            if (resultMessage)
+                node.textContent = resultMessage(compareWords[locale], locale);
         });
-        const reset = () => {
-            revision++;
-            results.textContent = "";
-        };
-        const field = (title, control) => {
-            card.appendChild(
-                n("label", (label) => {
-                    label.className = "snapshot-preview-field";
-                    label.append(document.createTextNode(title), control);
-                }),
-            );
-            control.onchange = reset;
-            return control;
-        };
-        const file = (title, accept) =>
-            field(
-                title,
-                n("input", (input) => {
-                    input.type = "file";
-                    input.accept = accept;
-                }),
-            );
-        const snapshot = file(labels.snapshot, ".json");
-        const profile = file(labels.profile, ".yml,.yaml");
-        const menu = (title, options) =>
-            field(
-                title,
-                n("select", (select) => {
-                    for (const [value, label] of options) {
-                        select.appendChild(
-                            n("option", (option) => {
-                                option.value = value;
-                                option.textContent = label;
-                            }),
-                        );
-                    }
-                }),
-            );
-        const brackets = menu(labels.convention, [
-            ["", labels.automatic],
-            ["nupsi-legacy", labels.old],
-            ["literal", labels.literal],
-        ]);
-        const strategy = menu(labels.strategy, [
-            ["merge", labels.merge],
-            ["replace-win", labels.replaceWin],
-            ["replace-mac", labels.replaceMac],
-            ["replace-both", labels.replaceBoth],
-        ]);
-        const explanation = n("p", (p) => {
-            p.id = "preview-policy";
-            p.setAttribute("aria-live", "polite");
+    });
+    const report = (message) => {
+        resultMessage = message;
+        const locale = language();
+        results.textContent = message(compareWords[locale], locale);
+    };
+    const reset = () => {
+        revision++;
+        resultMessage = undefined;
+        results.textContent = "";
+    };
+    const field = (title, control) => {
+        dialog.appendChild(
+            n("label", (label) => {
+                label.className = "snapshot-preview-field";
+                label.append(
+                    n("span", (span) => previewText(span, title)),
+                    control,
+                );
+            }),
+        );
+        control.onchange = reset;
+        return control;
+    };
+    // Keep an actual keyboard-accessible file control and its FileList in place.
+    // Native chooser chrome follows the OS, not the selected app language.
+    const showFileNames = new Map();
+    const file = (title, accept) => {
+        const input = n("input", (el) => {
+            el.type = "file";
+            el.accept = accept;
         });
-        card.appendChild(explanation);
-        strategy.setAttribute("aria-describedby", explanation.id);
-        strategy.onchange = () => {
-            reset();
-            explanation.textContent =
-                strategy.value === "merge" ? labels.info : labels.replacement;
+        const fileText = (locale) =>
+            input.files?.[0]?.name?.split(/[\\/]/).at(-1) ||
+            (locale === "ru" ? "Файл не выбран" : "No file selected");
+        const name = n("span", (el) => {
+            el.className = "file-name";
+            el.id = "compare-name-" + title;
+            bindLanguage(el, (locale) => {
+                el.textContent = fileText(locale);
+            });
+        });
+        showFileNames.set(input, () => {
+            name.textContent = fileText(language());
+        });
+        const label = n("label", (el) => {
+            el.className = "snapshot-preview-field";
+            const caption = n("span", (span) => {
+                span.id = "compare-label-" + title;
+                previewText(span, title);
+            });
+            input.setAttribute("aria-labelledby", caption.id);
+            input.setAttribute("aria-describedby", name.id);
+            el.append(
+                caption,
+                n("span", (control) => {
+                    control.className = "file-pick";
+                    control.append(
+                        n("span", (text) =>
+                            localizedText(text, "Choose file", "Выбрать файл"),
+                        ),
+                        input,
+                    );
+                }),
+                name,
+            );
+        });
+        dialog.appendChild(label);
+        return input;
+    };
+    const snapshot = file("snapshot", ".json");
+    const profile = file("profile", ".yml,.yaml");
+    const menu = (title, options) =>
+        field(
+            title,
+            n("select", (select) => {
+                for (const [value, label] of options) {
+                    select.appendChild(
+                        n("option", (option) => {
+                            option.value = value;
+                            previewText(option, label);
+                        }),
+                    );
+                }
+            }),
+        );
+    const brackets = menu("convention", [
+        ["", "automatic"],
+        ["nupsi-legacy", "old"],
+        ["literal", "literal"],
+    ]);
+    const strategy = menu("strategy", [
+        ["merge", "merge"],
+        ["replace-win", "replaceWin"],
+        ["replace-mac", "replaceMac"],
+        ["replace-both", "replaceBoth"],
+    ]);
+    const explanation = n("p", (p) => {
+        p.id = "preview-policy";
+        p.setAttribute("aria-live", "polite");
+        previewText(p, (labels) =>
+            strategy.value === "merge" ? labels.info : labels.replacement,
+        );
+    });
+    dialog.appendChild(explanation);
+    strategy.setAttribute("aria-describedby", explanation.id);
+    strategy.onchange = () => {
+        reset();
+        const labels = compareWords[language()];
+        explanation.textContent =
+            strategy.value === "merge" ? labels.info : labels.replacement;
+    };
+    // Don't carry replacement intent over to a different pair of files.
+    const startMerged = () => {
+        strategy.value = "merge";
+        strategy.onchange();
+    };
+    for (const input of [snapshot, profile]) {
+        input.onchange = () => {
+            startMerged();
+            showFileNames.get(input)();
         };
-        // Don't carry replacement intent over to a different pair of files.
-        const startMerged = () => {
-            strategy.value = "merge";
-            strategy.onchange();
-        };
-        snapshot.onchange = profile.onchange = startMerged;
-        startMerged();
-        card.appendChild(
-            button(labels.compare, async () => {
+    }
+    startMerged();
+
+    dialog.appendChild(
+        languageButton(
+            (locale) => compareWords[locale].compare,
+            async () => {
                 const token = ++revision;
                 const snapshotFile = snapshot.files?.[0];
                 const profileFile = profile.files?.[0];
                 if (!snapshotFile || !profileFile) {
-                    results.textContent = `${labels.snapshot} + ${labels.profile}`;
+                    report((_labels, locale) =>
+                        locale === "ru"
+                            ? "Выбери оба файла: снимок JSON и профиль YAML."
+                            : "Choose both files: a JSON snapshot and a YAML profile.",
+                    );
                     return;
                 }
-                results.textContent = labels.pending;
+                report((labels) => labels.pending);
                 const choice = brackets.value || undefined;
                 const comparison = strategy.value;
                 let reading = true;
@@ -1244,43 +1772,75 @@ function openProfilePreview() {
                         choice,
                         comparison,
                     );
-                    if (revision === token)
-                        renderProfilePreview(
-                            results,
-                            changes,
-                            labels,
-                            comparison,
-                        );
+                    if (revision !== token) return;
+                    resultMessage = undefined;
+                    renderProfilePreview(results, changes, comparison);
                 } catch (err) {
                     if (revision !== token) return;
                     if (err instanceof bridge.ProtectedFnError) {
-                        results.textContent = labels.protected(err.section);
-                        return;
+                        report((labels) => labels.protected(err.section));
+                    } else if (err instanceof bridge.ReplacementError) {
+                        report((labels) => labels[err.reason](err.section));
+                    } else if (err instanceof bridge.AmbiguousBracketsError) {
+                        report((labels) => labels.ambiguous);
+                    } else {
+                        const problem = reading
+                            ? copy.comparisonRead
+                            : fileProblem(err, copy.yamlProfile);
+                        report(
+                            (labels, locale) =>
+                                `${labels.failed} ${problem[locale === "ru" ? 1 : 0]}`,
+                        );
                     }
-                    if (err instanceof bridge.ReplacementError) {
-                        results.textContent = labels[err.reason](err.section);
-                        return;
-                    }
-                    results.textContent =
-                        err instanceof bridge.AmbiguousBracketsError
-                            ? labels.ambiguous
-                            : `${labels.failed} ${(reading ? copy.comparisonRead : fileProblem(err, copy.yamlProfile))[labels === compareWords.ru ? 1 : 0]}`;
                 }
-            }),
-        );
-        card.appendChild(
-            button(labels.close, () => {
-                revision++;
-                close();
-            }),
-        );
-        card.appendChild(results);
-    });
+            },
+            "button primary",
+        ),
+    );
+    const close = languageButton(
+        (locale) => compareWords[locale].close,
+        dismiss,
+    );
+    dialog.append(close, results);
+    // Native showModal makes the background inert. Wrap the two tab
+    // boundaries explicitly so focus stays on the comparison controls.
+    dialog.onkeydown = (e) => {
+        if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (
+            e.shiftKey &&
+            [heading, snapshot].includes(document.activeElement)
+        ) {
+            e.preventDefault();
+            close.focus();
+        } else if (!e.shiftKey && document.activeElement === close) {
+            e.preventDefault();
+            snapshot.focus();
+        }
+    };
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    heading.focus();
 }
 
 const diagnosticWords = {
     en: {
         open: "Read diagnostics",
+        rgbSizes: "Check RGB report sizes",
+        rgbIntro:
+            "This compares browser metadata with the sizes expected by the app’s RGB code. No requests are sent.",
+        rgbPayload: "Payload size in bytes (excluding the report ID)",
+        rgbColumns: ["ID", "Browser", "App expects", "Comparison"],
+        rgbComparison: {
+            "matches-visible": "Sizes match",
+            "exceeds-visible": "App expects more",
+            "below-visible": "App expects less",
+            "not-visible": "Report not listed",
+            "unknown": "Size unknown",
+            "ambiguous": "Ambiguous data",
+        },
+        rgbLimits:
+            "A match does not prove Chrome, macOS or the keyboard will accept the report. A difference does not identify the cause.",
+        rgbReport: "RGB report size summary",
         start: "Run four reads",
         startBoth: "Run eight reads",
         both: "Compare both orders in one run (8 reads)",
@@ -1289,7 +1849,7 @@ const diagnosticWords = {
         copied: "Report copied.",
         select: "Select and copy the report text.",
         pending: "Reading…",
-        stale: "The keyboard changed or disconnected. No diagnostic started.",
+        stale: "This keyboard session has ended. Close this window and reopen diagnostics after connecting to start a new check.",
         success: "Finished. Only the sanitized report below can be copied.",
         report: "Sanitized read diagnostic report",
         intro: "Sends read requests to one wired Air75. Close this window to stop further requests. No settings are written.",
@@ -1307,6 +1867,22 @@ const diagnosticWords = {
     },
     ru: {
         open: "Диагностика чтения",
+        rgbSizes: "Проверить размеры RGB",
+        rgbIntro:
+            "Сравниваем данные браузера с размерами, которые ожидает код RGB в приложении. Запросы не отправляются.",
+        rgbPayload: "Размер данных в байтах (без ID отчёта)",
+        rgbColumns: ["ID", "Браузер", "Ожидает приложение", "Сравнение"],
+        rgbComparison: {
+            "matches-visible": "Размеры совпадают",
+            "exceeds-visible": "Приложению нужно больше",
+            "below-visible": "Приложению нужно меньше",
+            "not-visible": "Нет в списке",
+            "unknown": "Размер неизвестен",
+            "ambiguous": "Данные неоднозначны",
+        },
+        rgbLimits:
+            "Совпадение не гарантирует, что Chrome, macOS или клавиатура примут отчёт. Расхождение не доказывает причину сбоя.",
+        rgbReport: "Сводка размеров RGB-отчётов",
         start: "Запустить 4 чтения",
         startBoth: "Запустить 8 чтений",
         both: "Сравнить оба порядка за один прогон (8 чтений)",
@@ -1315,7 +1891,7 @@ const diagnosticWords = {
         copied: "Отчёт скопирован.",
         select: "Выдели и скопируй текст отчёта.",
         pending: "Читаю раскладки…",
-        stale: "Клавиатура отключилась или сменилась. Диагностика не запущена.",
+        stale: "Этот сеанс завершён. Для новой проверки закрой окно, подключись и снова открой диагностику.",
         success: "Готово. Ниже отчёт, которым можно поделиться.",
         report: "Обезличенный отчёт диагностики чтения",
         intro: "Запросы на чтение к одной проводной Air75. Закрой окно, чтобы остановить новые запросы. Настройки не записываются.",
@@ -1333,123 +1909,231 @@ const diagnosticWords = {
     },
 };
 
-function diagnosticLabels() {
-    return isRussian() ? diagnosticWords.ru : diagnosticWords.en;
+function rgbSizeSummary(reports, labels) {
+    function cell(text, scope) {
+        return n(scope ? "th" : "td", (node) => {
+            if (scope) node.setAttribute("scope", scope);
+            node.textContent = String(text);
+        });
+    }
+    const table = n("table", (node) => {
+        node.className = "rgb-size-summary";
+    });
+    table.appendChild(n("caption", (c) => (c.textContent = labels.rgbPayload)));
+    const header = n("tr", () => {});
+    for (const label of labels.rgbColumns)
+        header.appendChild(cell(label, "col"));
+    table.appendChild(n("thead", (head) => head.appendChild(header)));
+    const body = n("tbody", () => {});
+    for (const report of reports) {
+        const row = n("tr", () => {});
+        row.appendChild(cell(report.reportId, "row"));
+        row.appendChild(cell(report.visiblePayloadBytes ?? "—"));
+        row.appendChild(cell(report.appPayloadBytes.join(", ")));
+        row.appendChild(cell(labels.rgbComparison[report.comparison]));
+        body.appendChild(row);
+    }
+    table.appendChild(body);
+    return table;
 }
 
-function openReadDiagnostics() {
-    const labels = diagnosticLabels();
+function openRgbSizeCheck() {
+    const labels = diagnosticWords[language()];
+    const result = bridge.inspectRgbReportSizes();
+    modal((card, close) => {
+        card.appendChild(n("h3", (h) => (h.textContent = labels.rgbSizes)));
+        if (result) {
+            card.appendChild(n("p", (p) => (p.textContent = labels.rgbIntro)));
+            card.appendChild(rgbSizeSummary(result.reports, labels));
+            card.appendChild(n("p", (p) => (p.textContent = labels.rgbLimits)));
+            const report = JSON.stringify(result, null, 2);
+            const field = n("textarea", (area) => {
+                area.className = "read-diagnostic-report";
+                area.setAttribute("aria-label", labels.rgbReport);
+                area.readOnly = true;
+                area.rows = 10;
+                area.value = report;
+            });
+            const status = n("p", (p) => p.setAttribute("role", "status"));
+            card.appendChild(field);
+            card.appendChild(
+                button(labels.copy, async () => {
+                    try {
+                        await navigator.clipboard.writeText(report);
+                        status.textContent = labels.copied;
+                    } catch {
+                        field.select();
+                        status.textContent = labels.select;
+                    }
+                }),
+            );
+            card.appendChild(status);
+        } else {
+            card.appendChild(
+                n("p", (p) => (p.textContent = labels.errors["not-connected"])),
+            );
+        }
+        card.appendChild(button(labels.close, close));
+    });
+}
+
+function openReadDiagnostics(event) {
     const session = bridge.currentSession();
     const controller = new AbortController();
+    const word = (el, key) =>
+        bindLanguage(el, (locale) => {
+            el.textContent = diagnosticWords[locale][key];
+        });
+    let endSession;
     modal(
         (card, close) => {
-            card.appendChild(n("h3", (h) => (h.textContent = labels.open)));
-            for (const message of [labels.intro, labels.limits]) {
-                card.appendChild(n("p", (p) => (p.textContent = message)));
+            card.appendChild(n("h3", (h) => word(h, "open")));
+            for (const key of ["intro", "limits"]) {
+                card.appendChild(n("p", (p) => word(p, key)));
             }
-            const startMac = n("input", (input) => {
-                input.type = "checkbox";
-                input.id = "read-diagnostic-start-mac";
-                input.checked = false;
-            });
-            card.appendChild(
-                n("label", (label) => {
-                    label.append(
-                        startMac,
-                        document.createTextNode(labels.startMac),
-                    );
-                }),
-            );
-            const both = n("input", (input) => {
-                input.type = "checkbox";
-                input.id = "read-diagnostic-both";
-                input.checked = false;
-            });
-            card.appendChild(
-                n("div", (row) => {
-                    row.appendChild(
-                        n("label", (label) => {
-                            label.append(
-                                both,
-                                document.createTextNode(labels.both),
-                            );
-                        }),
-                    );
-                }),
-            );
-            const sequence = () =>
-                both.checked ? "both" : startMac.checked ? "mac" : "win";
-            const order = n("p", (p) => {
-                p.setAttribute("aria-live", "polite");
-            });
-            card.appendChild(order);
-            const status = n("p", (p) => {
-                p.setAttribute("role", "status");
-            });
-            const run = button(labels.start, async () => {
-                if (run.disabled || controller.signal.aborted) return;
-                run.disabled = true;
-                startMac.disabled = true;
-                both.disabled = true;
-                if (
-                    session !== bridge.currentSession() ||
-                    window.keyboardInfo === null
-                ) {
-                    status.textContent = labels.stale;
-                    return;
-                }
-                status.textContent = labels.pending;
-                const result = await bridge.diagnoseReads(
-                    controller.signal,
-                    sequence(),
-                );
-                if (controller.signal.aborted) return;
-                status.textContent = result.error
-                    ? labels.errors[result.error]
-                    : labels.success;
-                const report = JSON.stringify(result, null, 2);
-                const field = n("textarea", (area) => {
-                    area.className = "read-diagnostic-report";
-                    area.setAttribute("aria-label", labels.report);
-                    area.readOnly = true;
-                    area.rows = 10;
-                    area.value = report;
+            const checkbox = (id, key) => {
+                const input = n("input", (el) => {
+                    el.type = "checkbox";
+                    el.id = id;
+                    el.checked = false;
                 });
-                card.appendChild(field);
                 card.appendChild(
-                    button(labels.copy, async () => {
-                        if (controller.signal.aborted) return;
-                        try {
-                            await navigator.clipboard.writeText(report);
-                            if (!controller.signal.aborted)
-                                status.textContent = labels.copied;
-                        } catch {
-                            if (controller.signal.aborted) return;
-                            field.select();
-                            status.textContent = labels.select;
-                        }
+                    n("label", (label) => {
+                        label.className = "diagnostic-choice";
+                        label.append(
+                            input,
+                            n("span", (text) => word(text, key)),
+                        );
                     }),
                 );
+                return input;
+            };
+            const startMac = checkbox("read-diagnostic-start-mac", "startMac");
+            const both = checkbox("read-diagnostic-both", "both");
+            const sequence = () =>
+                both.checked ? "both" : startMac.checked ? "mac" : "win";
+            const orderText = () =>
+                bridge
+                    .diagnosticOrder(sequence())
+                    .map((mode) => (mode === "mac" ? "Mac" : "Windows"))
+                    .join(" → ");
+            let statusKey,
+                errorKey,
+                stale = false;
+            const order = n("p", (p) => {
+                p.setAttribute("aria-live", "polite");
+                bindLanguage(p, (locale) => {
+                    p.textContent =
+                        diagnosticWords[locale].order + " " + orderText();
+                });
             });
+            card.appendChild(order);
+            // A previous report remains identified as such if the session ends.
+            const updateStatus = (el, locale) => {
+                const d = diagnosticWords[locale];
+                const msg = errorKey
+                    ? d.errors[errorKey]
+                    : stale && statusKey === "pending"
+                      ? ""
+                      : d[statusKey];
+                el.textContent = [stale && d.stale, msg]
+                    .filter(Boolean)
+                    .join(" ");
+            };
+            const status = n("p", (p) => {
+                p.setAttribute("role", "status");
+                bindLanguage(p, (locale) => updateStatus(p, locale));
+            });
+            const reportStatus = (key, error) => {
+                statusKey = key;
+                errorKey = error;
+                updateStatus(status, language());
+            };
+            const run = languageButton(
+                (locale) =>
+                    diagnosticWords[locale][
+                        both.checked ? "startBoth" : "start"
+                    ],
+                async () => {
+                    if (run.disabled || controller.signal.aborted) return;
+                    run.disabled = true;
+                    startMac.disabled = true;
+                    both.disabled = true;
+                    if (
+                        session !== bridge.currentSession() ||
+                        window.keyboardInfo === null
+                    ) {
+                        endSession();
+                        return;
+                    }
+                    reportStatus("pending");
+                    const result = await bridge.diagnoseReads(
+                        controller.signal,
+                        sequence(),
+                    );
+                    if (controller.signal.aborted) return;
+                    reportStatus(result.error ? null : "success", result.error);
+                    const report = JSON.stringify(result, null, 2);
+                    const field = n("textarea", (area) => {
+                        area.className = "read-diagnostic-report";
+                        bindLanguage(area, (locale) =>
+                            area.setAttribute(
+                                "aria-label",
+                                diagnosticWords[locale].report,
+                            ),
+                        );
+                        area.readOnly = true;
+                        area.rows = 10;
+                        area.value = report;
+                    });
+                    card.appendChild(field);
+                    card.appendChild(
+                        languageButton(
+                            (locale) => diagnosticWords[locale].copy,
+                            async () => {
+                                if (controller.signal.aborted) return;
+                                try {
+                                    await navigator.clipboard.writeText(report);
+                                    if (!controller.signal.aborted)
+                                        reportStatus("copied");
+                                } catch {
+                                    if (controller.signal.aborted) return;
+                                    field.select();
+                                    reportStatus("select");
+                                }
+                            },
+                        ),
+                    );
+                },
+                "button primary",
+            );
             const updateSelection = () => {
                 if (run.disabled) return;
                 startMac.disabled = both.checked;
-                order.textContent =
-                    labels.order +
-                    " " +
-                    bridge
-                        .diagnosticOrder(sequence())
-                        .map((mode) => (mode === "mac" ? "Mac" : "Windows"))
-                        .join(" → ");
-                run.innerHTML = both.checked ? labels.startBoth : labels.start;
+                const labels = diagnosticWords[language()];
+                order.textContent = labels.order + " " + orderText();
+                run.textContent = both.checked
+                    ? labels.startBoth
+                    : labels.start;
+            };
+            endSession = () => {
+                if (stale) return;
+                stale = true;
+                run.disabled = startMac.disabled = both.disabled = true;
+                updateStatus(status, language());
             };
             both.onchange = startMac.onchange = updateSelection;
             updateSelection();
-            card.appendChild(run);
-            card.appendChild(button(labels.close, close));
+            card.appendChild(
+                n("div", (row) => {
+                    row.className = "modal-buttons";
+                    row.append(run, editorButton(...copy.close, close));
+                }),
+            );
             card.appendChild(status);
         },
         () => controller.abort(),
+        { opener: event?.currentTarget, onSessionEnd: () => endSession() },
     );
 }
 
@@ -1497,7 +2181,9 @@ async function exportRemaps() {
         if (token === bridge.currentSession())
             showErrorPanel(
                 copy.exportFailed,
-                downloading ? copy.downloadProblem : keyboardProblem(err),
+                downloading
+                    ? copy.downloadProblem
+                    : (edition?.problem(err) ?? keyboardProblem(err)),
             );
     }
 }
@@ -1508,17 +2194,16 @@ function segmented(options, current, onSelect) {
     return n("div", (seg) => {
         seg.className = "segmented";
         for (let [value, label] of options) {
-            seg.appendChild(
-                button(
-                    label,
-                    () => {
-                        if (value !== current) {
-                            onSelect(value);
-                        }
-                    },
-                    value === current ? "seg-item active" : "seg-item",
-                ),
+            const item = button(
+                label,
+                () => {
+                    if (value !== current) onSelect(value);
+                },
+                value === current ? "seg-item active" : "seg-item",
             );
+            item.id = "editor-mode-" + value;
+            item.setAttribute("aria-pressed", String(value === current));
+            seg.appendChild(item);
         }
     });
 }
@@ -1537,191 +2222,480 @@ function renderStatus() {
     );
 }
 
-function guideButton() {
-    return languageButton(air75GuideTitle, (event) =>
-        openAir75Guide(event.currentTarget),
-    );
+// Appearance is independent of device/session state. A system change is never
+// persisted and a manual choice never rebuilds or moves focus in the editor.
+const themeKey = "nuphy-legacy.ui-theme";
+let explicitTheme;
+let lightPreference;
+function paintTheme() {
+    const theme =
+        explicitTheme ?? (lightPreference?.matches ? "light" : "dark");
+    document.documentElement.setAttribute("data-theme", theme);
+}
+function startTheme() {
+    try {
+        const saved = window.localStorage.getItem(themeKey);
+        if (saved === "light" || saved === "dark") explicitTheme = saved;
+    } catch {
+        // Private mode may deny reads independently of writes.
+    }
+    try {
+        lightPreference = window.matchMedia?.("(prefers-color-scheme: light)");
+        lightPreference?.addEventListener?.("change", paintTheme);
+    } catch {
+        // A missing or restricted media-query API falls back to dark.
+    }
+    paintTheme();
+}
+function themeControl() {
+    return n("button", (control) => {
+        control.type = "button";
+        control.className = "appearance-toggle";
+        control.setAttribute("data-theme-toggle", "");
+        // Both icons are decorative. The action has a localized stable name.
+        control.innerHTML =
+            '<svg aria-hidden="true" viewBox="0 0 24 24"><g class="sun-icon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g><path class="moon-icon" d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13z"/></svg>';
+        bindLanguage(control, (locale) => {
+            const label = locale === "ru" ? "Сменить тему" : "Toggle theme";
+            control.setAttribute("aria-label", label);
+            control.title = label;
+        });
+        control.onclick = () => {
+            explicitTheme =
+                document.documentElement.getAttribute("data-theme") === "light"
+                    ? "dark"
+                    : "light";
+            paintTheme();
+            try {
+                window.localStorage.setItem(themeKey, explicitTheme);
+            } catch {
+                // The user's selection still works for this session.
+            }
+        };
+    });
+}
+
+// The same opener moves between landing and editor, so a guide that spans a
+// connection transition can still restore focus to its exact invoking element.
+let guideEntry;
+function guideButton(className = "button") {
+    guideEntry ??= languageButton(air75GuideTitle, (event) => {
+        openAir75Guide(event.currentTarget);
+    });
+    guideEntry.className = className;
+    return guideEntry;
 }
 
 function renderOnboarding() {
-    let container = g(".onboarding");
+    const container = g(".onboarding");
     container.innerHTML = "";
-    let supported = bridge.isSupported();
+    const insecure = globalThis.isSecureContext === false;
+    const supported = !insecure && bridge.isSupported();
+    const environment = new ConnectionAttempt();
+    environment.at("environment");
+    environment.fail(insecure ? "insecure" : "unavailable");
+    let details, code, copyStatus;
+    const defaultDetail = [
+        "Connect by cable to read your layout. The guide works without USB.",
+        "Подключи кабель, чтобы прочитать раскладку. Справочник доступен без USB.",
+    ];
+    let status, title, subtitle, connect;
     container.appendChild(
-        n("div", (card) => {
-            card.className = "onboarding-card card";
-            card.appendChild(
-                n("div", (e) => (e.className = "onboarding-logo")),
-            );
-            card.appendChild(
-                n("h2", (h) => {
-                    localizedText(
-                        h,
-                        supported
-                            ? "Connect your Air75 V1"
-                            : "Offline snapshot check",
-                        supported
-                            ? "Подключи Air75 V1"
-                            : "Офлайн-проверка снимка",
-                    );
-                }),
-            );
-            card.appendChild(
-                n("p", (p) => {
-                    p.className = "onboarding-text";
-                    localizedText(
-                        p,
-                        supported
-                            ? "Check a keymap snapshot offline or connect over USB to read keymaps and edit local profiles. Writes are disabled."
-                            : "Check a snapshot without a keyboard. Connecting a keyboard requires a browser with WebHID.",
-                        supported
-                            ? "Проверь снимок раскладок без клавиатуры или подключи её по USB, чтобы прочитать раскладки и редактировать профиль. Запись отключена."
-                            : "Снимок можно проверить без клавиатуры. Для подключения нужен браузер с WebHID.",
-                    );
-                }),
-            );
-            card.appendChild(
-                editorButton(
-                    "Check snapshot",
-                    "Проверить снимок",
-                    pickSnapshot,
-                ),
-            );
-            card.appendChild(
-                languageButton(
-                    (locale) => compareWords[locale].open,
-                    openProfilePreview,
-                ),
-            );
-            card.appendChild(guideButton());
-            if (supported) {
-                card.appendChild(
-                    editorButton(
-                        "Connect keyboard",
-                        "Подключить клавиатуру",
-                        connectKeyboard,
-                        "button primary large",
-                    ),
-                );
-                card.appendChild(
-                    n("p", (p) => {
-                        p.className = "onboarding-note";
-                        localizedText(
-                            p,
-                            "YAML exports may omit settings. They are not full backups.",
-                            "Файл YAML может содержать не все настройки. Для резервной копии используй снимок раскладок.",
-                        );
-                    }),
-                );
-            }
-            card.appendChild(
-                n("p", (p) => {
-                    p.className = "onboarding-credit";
-                    p.appendChild(
-                        document.createTextNode(
-                            "Unofficial project. NuPhy Legacy is based on Nupsi by Antoine Pelletier, derived from ",
-                        ),
-                    );
-                    p.appendChild(
-                        n("a", (a) => {
-                            a.href = "https://github.com/donn/nudelta";
-                            a.target = "_blank";
-                            a.rel = "noopener noreferrer";
-                            a.textContent = "Nudelta";
+        n("section", (stage) => {
+            stage.className = "landing-stage";
+            stage.appendChild(
+                n("div", (meta) => {
+                    meta.className = "landing-model";
+                    meta.appendChild(
+                        n("strong", (model) => {
+                            model.textContent = "Air75 V1";
                         }),
                     );
-                    p.appendChild(
-                        document.createTextNode(" by Mohamed Gaber."),
+                    meta.appendChild(
+                        n("span", (node) => {
+                            status = node;
+                            status.className = "landing-status";
+                            status.setAttribute("role", "status");
+                            status.setAttribute("aria-live", "polite");
+                        }),
+                    );
+                }),
+            );
+            stage.appendChild(createAir75LandingView());
+            stage.appendChild(
+                n("span", (caption) => {
+                    caption.className = "landing-example";
+                    localizedText(
+                        caption,
+                        "Example layout · Mac",
+                        "Пример раскладки · Mac",
                     );
                 }),
             );
         }),
     );
+    container.appendChild(
+        n("section", (hero) => {
+            hero.className = "landing-hero";
+            hero.appendChild(
+                n("h1", (node) => {
+                    title = node;
+                }),
+            );
+            hero.appendChild(
+                n("p", (node) => {
+                    subtitle = node;
+                    subtitle.id = "usb-connection-detail";
+                }),
+            );
+            hero.appendChild(
+                n("div", (actions) => {
+                    actions.className = "landing-actions";
+                    if (supported) {
+                        connect = editorButton(
+                            "Connect keyboard",
+                            "Подключить клавиатуру",
+                            connectKeyboard,
+                            "button primary landing-connect",
+                        );
+                        connect.setAttribute(
+                            "aria-describedby",
+                            "usb-connection-detail",
+                        );
+                        actions.appendChild(connect);
+                    } else {
+                        actions.appendChild(
+                            n("span", (note) => {
+                                note.className = "landing-unavailable";
+                                localizedText(
+                                    note,
+                                    "USB unavailable",
+                                    "USB недоступен",
+                                );
+                            }),
+                        );
+                    }
+                    actions.appendChild(
+                        guideButton(
+                            supported
+                                ? "button landing-guide"
+                                : "button primary landing-guide",
+                        ),
+                    );
+                }),
+            );
+            details = n("details", (node) => {
+                node.id = "connection-details";
+                node.appendChild(
+                    words(
+                        "summary",
+                        "",
+                        "Connection details",
+                        "Сведения о подключении",
+                    ),
+                );
+                code = n("pre", (e) => {
+                    e.id = "connection-report";
+                });
+                copyStatus = n("span", (e) => e.setAttribute("role", "status"));
+                node.appendChild(code);
+                node.appendChild(
+                    editorButton(
+                        "Copy diagnostic",
+                        "Скопировать сведения",
+                        async () => {
+                            const text = code.textContent;
+                            if (!text) return;
+                            let copied = false;
+                            try {
+                                await navigator.clipboard.writeText(text);
+                                copied = true;
+                            } catch {
+                                /* Manual selection remains possible. */
+                            }
+                            if (code.textContent === text)
+                                copyStatus.textContent = copied
+                                    ? language() === "ru"
+                                        ? "Скопировано"
+                                        : "Copied"
+                                    : language() === "ru"
+                                      ? "Выдели текст вручную"
+                                      : "Select the text manually";
+                        },
+                    ),
+                );
+                node.appendChild(copyStatus);
+            });
+            hero.appendChild(details);
+        }),
+    );
+    refreshLanding = (locale) => {
+        const index = locale === "ru" ? 1 : 0;
+        container.dataset.connectionPhase = phase;
+        status.textContent = connectionLabels[phase][index];
+        title.textContent = phaseTitle[index];
+        const report = failure ?? (supported ? null : environment.report());
+        const detail = report?.admission
+            ? edition?.problem({ code: report.admission })
+            : null;
+        subtitle.textContent = [
+            detail?.[index],
+            (report
+                ? connectionMessage(report)
+                : (phaseDetail ?? defaultDetail))[index],
+        ]
+            .filter(Boolean)
+            .join(" ");
+        details.hidden = !report;
+        if (!report) details.open = false;
+        code.textContent = report ? JSON.stringify(report, null, 2) : "";
+        copyStatus.textContent = "";
+        if (connect)
+            connect.disabled =
+                Boolean(activeAttempt) || Boolean(edition?.stopped());
+    };
+    bindLanguage(container, refreshLanding);
+}
+
+// Editor disclosures stay in document flow, including at 200% zoom.
+let expandedEditorMenu = null;
+let testArea;
+function words(tag, cls, en, ru) {
+    return n(tag, (el) => {
+        el.className = cls;
+        localizedText(el, en, ru);
+    });
 }
 
 function renderToolbar() {
-    let toolbar = g(".toolbar");
+    const toolbar = g(".toolbar");
     toolbar.innerHTML = "";
-
-    toolbar.appendChild(
-        n("div", (group) => {
-            group.className = "toolbar-group";
-            group.appendChild(
-                n("span", (l) => {
-                    l.className = "toolbar-label";
-                    localizedText(l, "Editing", "Редактирование");
-                }),
+    const heading = n("div", (el) => {
+        el.className = "editor-heading";
+        el.append(
+            words(
+                "span",
+                "editor-eyebrow",
+                "AIR75 V1  /  USB",
+                "AIR75 V1  /  USB",
+            ),
+            words("h1", "", "Layout editor", "Редактор раскладки"),
+            words(
+                "p",
+                "",
+                ...(edition?.editorNote ?? [
+                    "Keyboard is read-only. Edits stay in the draft.",
+                    "Клавиатура доступна только для чтения. Правки остаются в черновике.",
+                ]),
+            ),
+        );
+    });
+    const group = n("div", (el) => {
+        el.className = "toolbar-group toolbar-actions";
+    });
+    const nav = n("div", (el) => {
+        el.className = "editor-mode";
+        el.appendChild(
+            words("span", "toolbar-label", "Edit layout", "Раскладка"),
+        );
+        el.appendChild(
+            segmented(
+                [
+                    ["win", "Windows"],
+                    ["mac", "Mac"],
+                ],
+                window.mode,
+                (value) => {
+                    if (window.mode !== value) edition?.invalidate();
+                    window.mode = value;
+                    window.currentKey = null;
+                    render();
+                    g("#editor-mode-" + value)?.focus({ preventScroll: true });
+                },
+            ),
+        );
+    });
+    const panels = n("div", (el) => {
+        el.className = "editor-disclosures";
+    });
+    const menus = {};
+    function toggle(id) {
+        expandedEditorMenu = id;
+        for (const [name, { control, panel }] of Object.entries(menus)) {
+            const open = name === id;
+            control.setAttribute("aria-expanded", String(open));
+            panel.hidden = !open;
+        }
+        panels.hidden = !id;
+    }
+    function menu(id, en, ru, items) {
+        const control = editorButton(
+            en,
+            ru,
+            () => toggle(expandedEditorMenu === id ? null : id),
+            "button editor-disclosure-button",
+        );
+        control.id = "editor-" + id;
+        const panel = n("section", (el) => {
+            el.id = control.id + "-panel";
+            el.className = "editor-menu-panel";
+            el.setAttribute("aria-labelledby", control.id);
+        });
+        control.setAttribute("aria-controls", panel.id);
+        group.appendChild(control);
+        menus[id] = { control, panel };
+        for (const [itemID, title, description, action] of items) {
+            const article = n("div", (el) => {
+                el.className = "editor-menu-item";
+            });
+            const item = editorButton(
+                ...title,
+                (event) => {
+                    if (itemID === "editor-test") {
+                        testArea.hidden = false;
+                        g(".test-input")?.focus();
+                        return;
+                    }
+                    // Leave the actual invoking item visible under dialogs so focus
+                    // can return there. Opening a menu itself never performs a read.
+                    return action(event);
+                },
+                "button",
             );
-            group.appendChild(
-                segmented(
-                    [
-                        ["win", "Windows"],
-                        ["mac", "Mac"],
-                    ],
-                    window.mode,
-                    (value) => {
-                        window.mode = value;
-                        window.currentKey = null;
-                        render();
-                    },
-                ),
-            );
-        }),
-    );
-
-    toolbar.appendChild(
-        n("div", (group) => {
-            group.className = "toolbar-group toolbar-actions";
-            const presets = editorButton(
-                "Presets",
-                "Пресеты",
-                openPresetsPanel,
-            );
-            presets.id = "presets-opener";
-            group.appendChild(presets);
-            group.appendChild(
-                editorButton("Lighting", "Подсветка", openLightingPanel),
-            );
-            group.appendChild(editorButton("Open", "Открыть", pickConfigFile));
-            group.appendChild(
-                editorButton("Save", "Сохранить", saveConfigFile),
-            );
-            group.appendChild(
-                editorButton(
-                    "Export remaps",
-                    "Экспорт переназначений",
-                    exportRemaps,
-                ),
-            );
-            group.appendChild(
-                editorButton(
-                    "Export snapshot",
-                    "Экспорт снимка",
-                    exportSnapshot,
-                ),
-            );
-            group.appendChild(
-                languageButton(
-                    (locale) => diagnosticWords[locale].open,
-                    openReadDiagnostics,
-                ),
-            );
-            group.appendChild(
-                editorButton(
-                    "Check snapshot",
-                    "Проверить снимок",
-                    pickSnapshot,
-                ),
-            );
-            group.appendChild(
-                languageButton(
-                    (locale) => compareWords[locale].open,
-                    openProfilePreview,
-                ),
-            );
-            group.appendChild(guideButton());
-        }),
-    );
+            item.id = itemID;
+            const help = words("span", "", ...description);
+            help.id = itemID + "-help";
+            item.setAttribute("aria-describedby", help.id);
+            article.append(item, help);
+            panel.appendChild(article);
+        }
+        panels.appendChild(panel);
+    }
+    group.appendChild(guideButton());
+    menu("files", "Files", "Файлы", [
+        [
+            "editor-import",
+            ["Import YAML", "Импорт YAML"],
+            [
+                "Replace the local draft with a file.",
+                "Заменить черновик профилем из файла.",
+            ],
+            pickConfigFile,
+        ],
+        [
+            "editor-export-remaps",
+            ["Export remaps", "Экспорт переназначений"],
+            [
+                "Read named remaps again. This YAML may be incomplete.",
+                "Заново прочитать именованные назначения. YAML может быть неполным.",
+            ],
+            exportRemaps,
+        ],
+        [
+            "editor-export-snapshot",
+            ["Export snapshot", "Экспорт снимка"],
+            [
+                ...(edition?.backupNote ?? [
+                    "Read both raw maps again. JSON excludes draft edits and RGB.",
+                    "Заново прочитать обе сырые карты. В JSON нет правок черновика и RGB.",
+                ]),
+            ],
+            exportSnapshot,
+        ],
+        [
+            "editor-check",
+            ["Check snapshot", "Проверить снимок"],
+            [
+                "Check a local JSON file, not the current keyboard state.",
+                "Проверить файл JSON, а не текущее состояние клавиатуры.",
+            ],
+            pickSnapshot,
+        ],
+        [
+            "editor-compare",
+            [compareWords.en.open, compareWords.ru.open],
+            [
+                "Compare saved JSON and YAML offline. Nothing is applied.",
+                "Сравнить сохранённые JSON и YAML без устройства. Ничего не применяется.",
+            ],
+            openProfilePreview,
+        ],
+    ]);
+    menu("tools", "Tools", "Инструменты", [
+        [
+            "presets-opener",
+            ["Presets", "Пресеты"],
+            [
+                "Choose assignments for the local draft.",
+                "Выбрать набор назначений для черновика.",
+            ],
+            openPresetsPanel,
+        ],
+        [
+            "editor-lighting",
+            ["Lighting", "Подсветка"],
+            edition?.lightingHelp ?? [
+                "View lighting options. Apply is disabled.",
+                "Посмотреть эффекты. Применение отключено.",
+            ],
+            openLightingPanel,
+        ],
+        [
+            "editor-diagnostics",
+            [diagnosticWords.en.open, diagnosticWords.ru.open],
+            [
+                "Reads start only when you run a check.",
+                "Чтения начнутся только при запуске проверки.",
+            ],
+            openReadDiagnostics,
+        ],
+        [
+            "editor-rgb-sizes",
+            [diagnosticWords.en.rgbSizes, diagnosticWords.ru.rgbSizes],
+            [
+                "Compare browser metadata without sending requests.",
+                "Сравнить данные браузера без отправки запросов.",
+            ],
+            openRgbSizeCheck,
+        ],
+        [
+            "editor-test",
+            ["Test input", "Проверить ввод"],
+            [
+                "Try the browser’s input field; the draft does not change it.",
+                "Открыть поле ввода браузера. Черновик на него не влияет.",
+            ],
+            null,
+        ],
+    ]);
+    testArea ??= buildTestArea();
+    testArea.hidden = true;
+    menus.tools.panel.appendChild(testArea);
+    const write = n("div", (el) => {
+        el.className = "editor-write-note";
+        el.append(
+            disabledWriteButton("Write", "Запись"),
+            words(
+                "span",
+                "",
+                "Writing to the keyboard is disabled.",
+                "Запись настроек на клавиатуру отключена.",
+            ),
+        );
+    });
+    if (!edition) menus.tools.panel.appendChild(write);
+    toolbar.append(heading);
+    toolbar.appendChild(group);
+    toolbar.append(nav, panels);
+    toolbar.onkeydown = (ev) => {
+        if (ev.key !== "Escape" || !expandedEditorMenu || ev.defaultPrevented)
+            return;
+        const opener = menus[expandedEditorMenu].control;
+        toggle(null);
+        ev.preventDefault();
+        opener.focus();
+    };
+    toggle(expandedEditorMenu);
 }
 
 /** Remappable key IDs of one keymap, including the Fn layer. */
@@ -1741,7 +2715,7 @@ function layoutKeyIDs(kind, mode) {
     return ids;
 }
 
-function openPresetsPanel() {
+function openPresetsPanel(event) {
     if (window.keyboardInfo === null) {
         toast(copy.connectFirst, "warning");
         return;
@@ -1869,7 +2843,8 @@ function openPresetsPanel() {
                 }),
             );
         },
-        () => g("#presets-opener")?.focus({ preventScroll: true }),
+        undefined,
+        { opener: event?.currentTarget || g("#presets-opener") },
     );
 
     renderGroups();
@@ -1886,9 +2861,10 @@ function applyPreset(group, optionID) {
     render();
 }
 
-function openLightingPanel() {
+function openLightingPanel(event) {
+    if (edition?.openRgb) return edition.openRgb(modal, event?.currentTarget);
     if (window.keyboardInfo === null) {
-        toast("Connect a keyboard first.", "warning");
+        toast(copy.connectFirst, "warning");
         return;
     }
     let selectedEffectId = LIGHTING_EFFECTS[0].id;
@@ -1928,7 +2904,11 @@ function openLightingPanel() {
                                         fx.id === selectedEffectId
                                             ? "effect-item selected"
                                             : "effect-item";
-                                    item.textContent = fx.name;
+                                    localizedText(
+                                        item,
+                                        fx.name,
+                                        effectLabelRu[fx.id],
+                                    );
                                     item.onclick = () => {
                                         selectedEffectId = fx.id;
                                         for (let c of grid.children) {
@@ -1961,6 +2941,12 @@ function openLightingPanel() {
                     n("input", (e) => {
                         e.setAttribute("type", "color");
                         e.className = "lighting-color";
+                        bindLanguage(e, (locale) =>
+                            e.setAttribute(
+                                "aria-label",
+                                locale === "ru" ? "Цвет" : "Colour",
+                            ),
+                        );
                         e.value = "#ff0000";
                     }),
                 );
@@ -1971,7 +2957,7 @@ function openLightingPanel() {
         card.appendChild(
             n("p", (buttons) => {
                 buttons.className = "modal-buttons";
-                buttons.appendChild(button("Close", close));
+                buttons.appendChild(editorButton(...copy.close, close));
                 buttons.appendChild(disabledWriteButton("Apply", "Применить"));
             }),
         );
@@ -2006,16 +2992,104 @@ function adjacentKeycap(rows, cell, direction) {
     }
 }
 
+const macModifierNames = {
+    shift: "Shift",
+    alt: "Option",
+    ctrl: "Control",
+    meta: "Command",
+};
+function modifierName(id, mode) {
+    return (
+        (mode === "mac" ? macModifierNames[id] : modifiers[id]?.winLabel) ?? id
+    );
+}
+function compactAssignment(entry, mode) {
+    if (!entry.key || !entry.modifiers?.length)
+        return describeKeycapRemap(entry, mode);
+    return formatPreviewKey(entry.key, mode) + " +" + entry.modifiers.length;
+}
 function describeKeycapRemap(entry, mode) {
     if (typeof entry === "string") return formatPreviewKey(entry, mode);
     if (Object.hasOwn(entry, "raw")) return formatRemapEntry(entry);
     return [
-        ...(entry.modifiers ?? []).map(modifierLabel),
+        ...(entry.modifiers ?? []).map((id) => modifierName(id, mode)),
         formatPreviewKey(entry.key, mode),
     ].join(" + ");
 }
 
-function paintKeycapLabel(node, key, regular, alternate, selected, mode) {
+const physicalArrows = { left: "←", right: "→", up: "↑", down: "↓" };
+function physicalLegend(key) {
+    if (Object.hasOwn(physicalArrows, key.id)) return physicalArrows[key.id];
+    if (key.id === "pgup") return "PgUp";
+    if (key.id === "pgdn") return "PgDn";
+    if (key.id === "del" && key.label === "DEL") return "Del";
+    return /^[A-Z]{2,}$/.test(key.label)
+        ? key.label[0] + key.label.slice(1).toLowerCase()
+        : key.label;
+}
+function readEntries(mode) {
+    return window.deviceState[mode === "mac" ? "mackeys" : "keys"] ?? {};
+}
+function differs(read, draft) {
+    return (
+        (read ? normalizeRemapEntry(read) : null) !==
+        (draft ? normalizeRemapEntry(draft) : null)
+    );
+}
+function effectiveEntry(key, alt, entry) {
+    return (
+        entry ?? {
+            key: alt ? key.altDefaultMapping : key.defaultMapping,
+            modifiers: alt ? key.altDefaultModifiers : key.defaultModifiers,
+        }
+    );
+}
+function stateOf(key, alt, remap, read) {
+    const id = alt ? key.altID : key.id;
+    return differs(read[id], remap[id]) ? "local" : read[id] ? "read" : "base";
+}
+function paintPhysicalLegend(node, key) {
+    const glyphs = {
+        screenshot:
+            "M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 8l12 12M8 16 20 4",
+        assistant: "M4 9 5 4l4 3h6l4-3 1 5q4 11-8 11T4 9M9 12v1m6-1v1m-4 3h2",
+    };
+    if (Object.hasOwn(glyphs, key.id)) {
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", glyphs[key.id]);
+        svg.appendChild(path);
+        node.appendChild(svg);
+    } else {
+        const label = physicalLegend(key);
+        node.appendChild(
+            n("span", (el) => {
+                el.className =
+                    "cap-legend" + (label.length > 3 ? " cap-small" : "");
+                if (key.altLabel?.trim())
+                    el.appendChild(
+                        n("small", (mark) => {
+                            mark.textContent = key.altLabel;
+                        }),
+                    );
+                el.append(document.createTextNode(label));
+            }),
+        );
+    }
+}
+
+function paintKeycapLabel(
+    node,
+    key,
+    regular,
+    alternate,
+    selected,
+    mode,
+    states,
+) {
     node.setAttribute("aria-pressed", String(selected));
     bindLanguage(node, (locale) => {
         const descriptions = [key.name];
@@ -2034,20 +3108,79 @@ function paintKeycapLabel(node, key, regular, alternate, selected, mode) {
                 `${label}: ${key.altName} → ${describeKeycapRemap(alternate, mode)}`,
             );
         }
+        for (const [alt, state] of states.entries()) {
+            if (state === "base") continue;
+            const layer = key.altID
+                ? (alt
+                      ? locale === "ru"
+                          ? "Дополнительный слой"
+                          : "Alternate layer"
+                      : locale === "ru"
+                        ? "Основной слой"
+                        : "Main layer") + ": "
+                : "";
+            const source =
+                state === "local"
+                    ? locale === "ru"
+                        ? "Правка черновика"
+                        : "Draft edit"
+                    : locale === "ru"
+                      ? "Считанное назначение"
+                      : "Read assignment";
+            const entry = effectiveEntry(key, alt, alt ? alternate : regular);
+            descriptions.push(
+                layer + source + " → " + describeKeycapRemap(entry, mode),
+            );
+        }
+        node.title = descriptions.join(". ");
         node.setAttribute("aria-label", descriptions.join(". "));
     });
+}
+
+// Reveal only along the board's X axis; never scroll the page or a dialog.
+function revealPhysicalKey(container, cap) {
+    if (!cap?.getBoundingClientRect || !container.getBoundingClientRect) return;
+    const viewport = container.getBoundingClientRect(),
+        key = cap.getBoundingClientRect();
+    if (key.left < viewport.left + 3)
+        container.scrollLeft += key.left - viewport.left - 3;
+    else if (key.right > viewport.right - 3)
+        container.scrollLeft += key.right - viewport.right + 3;
+}
+let observedBoard;
+function observeBoardWidth(container) {
+    if (observedBoard || typeof ResizeObserver === "undefined") return;
+    let last = container.clientWidth;
+    observedBoard = new ResizeObserver(() => {
+        const width = container.clientWidth;
+        if (width === last) return;
+        last = width;
+        if (!width || !window.keyboardInfo) return;
+        const focused = document.activeElement;
+        const cap = focused?.classList.contains("key")
+            ? focused
+            : window.currentKey && g("#" + window.currentKey.id);
+        revealPhysicalKey(container, cap);
+    });
+    observedBoard.observe(container);
 }
 
 function renderKeyboard() {
     let keyboard = keyboards[window.keyboardInfo.kind];
     let container = g(".keyboard-container");
     let remap = window.config.getRemap(window.mode);
+    observeBoardWidth(container);
+    const scrollLeft = container.scrollLeft;
+    const read = readEntries(window.mode);
     container.innerHTML = "";
     container.appendChild(
         n("div", (e) => {
             e.className = "keyboard card";
             const mode = window.mode;
             const layout = keyboard.getLayout(mode);
+            const columns = layout[0].reduce((sum, k) => sum + k.width * 4, 0);
+            e.style.setProperty("--board-columns", String(columns));
+            e.style.setProperty("--board-rows", String(layout.length));
             const rows = layout.map(() => []);
             const preferred = keyTabStop[mode] ?? window.currentKey?.id;
             let tabCell;
@@ -2079,19 +3212,23 @@ function renderKeyboard() {
                         n(editable ? "button" : "div", (e) => {
                             e.id = key.id;
                             let width = key.width * 4;
-                            let color = `var(--${key.color})`;
-                            let labelColor =
-                                key.color == "white"
-                                    ? "var(--gray)"
-                                    : "var(--white)";
+                            e.setAttribute("data-color", key.color);
                             let className = "key";
                             const regular = remap[key.id];
                             const alternate = key.altID
                                 ? remap[key.altID]
                                 : null;
-                            let remapEntry = regular ?? alternate;
+                            const states = [stateOf(key, false, remap, read)];
+                            if (key.altID)
+                                states.push(stateOf(key, true, remap, read));
+                            const state = states.includes("local")
+                                ? "local"
+                                : states.includes("read")
+                                  ? "read"
+                                  : "base";
+                            e.setAttribute("data-state", state);
                             const selected = window.currentKey?.id === key.id;
-                            if (remapEntry ?? false) {
+                            if (state !== "base") {
                                 className += " modified";
                             }
                             if (selected) {
@@ -2102,11 +3239,11 @@ function renderKeyboard() {
                             }
                             e.className = className;
                             e.style = `
-                                background-color: ${color};
+
                                 grid-column-start: ${currentColumn};
                                 grid-column-end: ${currentColumn + width};
                                 grid-row-start: ${currentRow + 1};
-                                grid-row-end: ${currentRow + 1};
+                                grid-row-end: ${currentRow + 2};
                                 ${spacer ? "display: none;" : ""}
                             `;
                             if (spacer) {
@@ -2125,6 +3262,7 @@ function renderKeyboard() {
                                     alternate,
                                     selected,
                                     mode,
+                                    states,
                                 );
                                 const cell = {
                                     node: e,
@@ -2133,7 +3271,10 @@ function renderKeyboard() {
                                     end: currentColumn + width,
                                 };
                                 rows[currentRow].push(cell);
-                                e.onfocus = () => setTabCell(cell);
+                                e.onfocus = () => {
+                                    setTabCell(cell);
+                                    revealPhysicalKey(container, e);
+                                };
                                 e.onkeydown = (event) => {
                                     if (
                                         window.captureCleanup ||
@@ -2159,25 +3300,35 @@ function renderKeyboard() {
                                 };
                             }
                             currentColumn += width;
-                            e.appendChild(
-                                n("span", (e) => {
-                                    e.style = `text-shadow: 0 0 0 ${labelColor};`;
-                                    e.innerHTML = key.altLabel
-                                        ? `${key.altLabel} <br /> ${key.label}`
-                                        : key.label;
-                                }),
-                            );
-                            if (remapEntry ?? false) {
-                                let badgeText = formatRemapEntry(remapEntry);
-                                e.title = `${key.name} → ${badgeText}`;
+                            paintPhysicalLegend(e, key);
+                            if (state !== "base") {
+                                const alt = states.indexOf(state) === 1;
+                                const entry = effectiveEntry(
+                                    key,
+                                    alt,
+                                    alt ? alternate : regular,
+                                );
+                                const badgeText = compactAssignment(
+                                    entry,
+                                    mode,
+                                );
                                 e.appendChild(
                                     n("span", (badge) => {
                                         badge.className = "remap-badge";
-                                        // textContent: badgeText derives from
-                                        // the (possibly loaded) config.
-                                        badge.textContent = `→ ${badgeText}`;
+                                        badge.setAttribute(
+                                            "aria-hidden",
+                                            "true",
+                                        );
+                                        badge.textContent =
+                                            (state === "local" ? "✎ " : "↳ ") +
+                                            (alt ? "Fn·" : "") +
+                                            badgeText;
                                     }),
                                 );
+                            }
+                            if (!editable && !spacer) {
+                                e.setAttribute("aria-label", key.name);
+                                e.title = key.name;
                             }
                         }),
                     );
@@ -2190,11 +3341,12 @@ function renderKeyboard() {
         }),
     );
 
+    container.scrollLeft = scrollLeft ?? 0;
     const modeLabel = window.mode === "mac" ? "Mac" : "Windows";
     localizedText(
         g(".keyboard-caption"),
-        `Editing the ${modeLabel} keymap. Its physical switch selects the active mode. Tab enters the keys, arrows move, and Enter or Space selects.`,
-        `Редактируется раскладка ${modeLabel}. Активный режим задаёт переключатель на клавиатуре. Tab переводит фокус на клавиши, стрелки перемещают его, Enter или пробел выбирают клавишу.`,
+        `${modeLabel} draft · Tab to enter, arrows to move, Enter to select. The keyboard switch sets the active mode.`,
+        `Черновик ${modeLabel} · Tab — на схему, стрелки — переход, Enter — выбор. Активный режим задаёт переключатель на клавиатуре.`,
     );
 }
 
@@ -2215,21 +3367,68 @@ function renderKeyEditor(container, key, alt) {
         ? `0x${currentRemap.raw.toString(16).padStart(8, "0")}`
         : null;
 
-    container.appendChild(
+    const mode = window.mode;
+    const read = readEntries(mode);
+    const state = stateOf(key, alt, remap, read);
+    const current = describeKeycapRemap(
+        effectiveEntry(key, alt, remap[id]),
+        mode,
+    );
+    const original = describeKeycapRemap(
+        effectiveEntry(key, alt, read[id]),
+        mode,
+    );
+    const title = key.id === "esc" ? "Esc" : key.name;
+    const layer = n("section", (el) => {
+        el.className = "editor-layer";
+        el.setAttribute("data-state", state);
+        const heading = key.altID
+            ? alt
+                ? ["Alternate layer · Fn", "Дополнительный слой · Fn"]
+                : ["Main layer", "Основной слой"]
+            : ["Selected key", "Выбранная клавиша"];
+        const modeName = mode === "mac" ? "Mac" : "Windows";
+        el.appendChild(
+            words(
+                "span",
+                "editor-eyebrow",
+                modeName + " · " + heading[0],
+                modeName + " · " + heading[1],
+            ),
+        );
+        const summary = words(
+            "h3",
+            "assignment-summary",
+            title + " → " + current,
+            title + " → " + current,
+        );
+        summary.id = alt ? "assignment-summary-alt" : "assignment-summary";
+        summary.setAttribute("aria-live", "polite");
+        el.appendChild(summary);
+        const note =
+            state === "local"
+                ? [
+                      "Draft edit · Initially read: " + original,
+                      "Правка черновика · При чтении: " + original,
+                  ]
+                : state === "read"
+                  ? ["Initially read: " + original, "При чтении: " + original]
+                  : ["Base assignment", "Базовое назначение"];
+        el.appendChild(words("p", "assignment-source", ...note));
+    });
+    container.appendChild(layer);
+    layer.appendChild(
         n("div", (row) => {
             row.className = "editor-row";
-            row.appendChild(
-                n("span", (l) => {
-                    l.className = "editor-key-name";
-                    l.innerHTML = name;
-                }),
+            const suffix = alt ? "-alt" : "";
+            const field = words(
+                "label",
+                "assignment-label",
+                "New key",
+                "Новая клавиша",
             );
-            row.appendChild(
-                n("span", (a) => {
-                    a.className = "editor-arrow";
-                    a.innerHTML = "→";
-                }),
-            );
+            field.setAttribute("for", "keycode-selector" + suffix);
+            row.appendChild(field);
             row.appendChild(
                 n("button", (pickerButton) => {
                     pickerButton.id = alt
@@ -2254,7 +3453,10 @@ function renderKeyEditor(container, key, alt) {
                         });
                     } else {
                         pickerButton.setAttribute("data-value", value);
-                        pickerButton.textContent = keycodeLabel(value);
+                        pickerButton.textContent = formatPreviewKey(
+                            value,
+                            mode,
+                        );
                         bindLanguage(pickerButton, (locale) => {
                             pickerButton.title =
                                 locale === "ru"
@@ -2267,21 +3469,67 @@ function renderKeyEditor(container, key, alt) {
             );
             row.appendChild(
                 n("button", (captureButton) => {
-                    captureButton.className = "icon-button";
-                    captureButton.innerHTML = "⌨";
-                    bindLanguage(captureButton, (locale) => {
-                        captureButton.title =
-                            locale === "ru"
-                                ? "Нажми клавишу для выбора"
-                                : "Press a key to capture";
-                    });
+                    captureButton.className = "button editor-capture-control";
+                    captureButton.id = alt
+                        ? "editor-capture-alt"
+                        : "editor-capture";
+                    captureButton.setAttribute("aria-pressed", "false");
+                    captureButton.setAttribute(
+                        "aria-describedby",
+                        "capture-help" + suffix,
+                    );
+                    bindLanguage(captureButton, (locale) =>
+                        paintCapture(captureButton, locale),
+                    );
                     captureButton.onclick = () =>
                         startKeyCapture(alt, captureButton);
                 }),
             );
+            const hint = words(
+                "p",
+                "assignment-hint",
+                "Choose a key from the list or press the capture button, then type a key or chord. Esc cancels.",
+                "Выбери из списка или нажми кнопку захвата, затем клавишу или сочетание. Esc отменяет захват.",
+            );
+            hint.id = "capture-help" + suffix;
+            row.appendChild(hint);
+            const combine = words(
+                "span",
+                "assignment-label",
+                "Combine with",
+                "Добавить к клавише",
+            );
+            combine.id = "combine-label" + suffix;
+            row.appendChild(combine);
             row.appendChild(
                 n("div", (chips) => {
                     chips.className = "modifier-chips";
+                    chips.setAttribute("role", "group");
+                    chips.setAttribute("aria-labelledby", combine.id);
+                    const keyText = isRaw ? "" : formatPreviewKey(value, mode);
+                    const single = editorButton(
+                        isRaw ? "Key only" : keyText + " only",
+                        isRaw ? "Без модификаторов" : "Только " + keyText,
+                        () => {
+                            if (isRaw || !currentModifiers.length) return;
+                            editAssignment(alt, { modifiers: [] });
+                            g("#editor-single" + suffix)?.focus({
+                                preventScroll: true,
+                            });
+                        },
+                        "modifier-chip single-chip",
+                    );
+                    single.id = "editor-single" + suffix;
+                    single.setAttribute(
+                        "aria-describedby",
+                        "assignment-summary" + suffix,
+                    );
+                    single.disabled = isRaw;
+                    single.setAttribute(
+                        "aria-pressed",
+                        String(!isRaw && !currentModifiers.length),
+                    );
+                    chips.appendChild(single);
                     for (let modifierID of Object.keys(modifiers)) {
                         chips.appendChild(
                             n("button", (chip) => {
@@ -2292,12 +3540,48 @@ function renderKeyEditor(container, key, alt) {
                                     currentModifiers.indexOf(modifierID) !== -1
                                         ? "modifier-chip selected"
                                         : "modifier-chip";
-                                chip.innerHTML = modifierLabel(modifierID);
-                                chip.onclick = onClickModifier;
+                                const name = modifierName(modifierID, mode);
+                                chip.textContent =
+                                    mode === "mac"
+                                        ? modifiers[modifierID].label +
+                                          " " +
+                                          name
+                                        : name;
+                                chip.disabled = isRaw;
+                                chip.setAttribute(
+                                    "aria-describedby",
+                                    "assignment-summary" + suffix,
+                                );
+                                chip.setAttribute(
+                                    "aria-pressed",
+                                    String(
+                                        currentModifiers.includes(modifierID),
+                                    ),
+                                );
+                                chip.onclick = () => {
+                                    if (isRaw) return;
+                                    const selected = new Set(currentModifiers);
+                                    if (!selected.delete(modifierID))
+                                        selected.add(modifierID);
+                                    editAssignment(alt, {
+                                        modifiers: [...selected],
+                                    });
+                                    g("#" + chip.id)?.focus({
+                                        preventScroll: true,
+                                    });
+                                };
                             }),
                         );
                     }
                 }),
+            );
+            row.appendChild(
+                words(
+                    "p",
+                    "assignment-hint",
+                    "A check marks a selection. Press a modifier again to remove it.",
+                    "Галочка означает выбор. Нажми модификатор ещё раз, чтобы убрать его.",
+                ),
             );
             if (key.remappable && id !== "fn") {
                 row.appendChild(remapResetButton(key, id, name, alt));
@@ -2331,10 +3615,18 @@ function remapResetButton(key, id, name, alt) {
         !canUndo && !Object.hasOwn(window.config.getRemap(mode), id);
     bindLanguage(control, (locale) => {
         const labels = resetWords[locale];
-        const title = canUndo ? labels.undo : labels.clear;
-        control.innerHTML = title;
+        const target = describeKeycapRemap(effectiveEntry(key, alt), mode);
+        const title = canUndo
+            ? labels.undo
+            : (locale === "ru" ? "Вернуть " : "Restore ") + target;
+        control.innerHTML =
+            edition && !canUndo
+                ? locale === "ru"
+                    ? "Убрать переназначение"
+                    : "Remove assignment"
+                : title;
         control.title = canUndo ? labels.removed : labels.help;
-        control.setAttribute("aria-label", `${title}: ${name}`);
+        control.setAttribute("aria-label", `${control.innerHTML}: ${name}`);
     });
     return control;
 }
@@ -2350,8 +3642,8 @@ function renderEditor() {
                 e.className = "editor-hint card";
                 localizedText(
                     e,
-                    "Click a key to edit the local profile. Use Save to download your changes.",
-                    "Нажми на клавишу, чтобы изменить локальный профиль. Чтобы скачать изменения, нажми «Сохранить».",
+                    "Choose a key on the diagram to change its assignment.",
+                    "Выбери клавишу на схеме, чтобы изменить её назначение.",
                 );
             }),
         );
@@ -2416,39 +3708,116 @@ function renderActionBar() {
     bar.innerHTML = "";
     let count = computeDiff().length;
 
-    bar.appendChild(
-        n("span", (status) => {
-            status.className = count > 0 ? "sync-status dirty" : "sync-status";
-            localizedText(
-                status,
-                count === 0
-                    ? "Read-only · YAML exports may be incomplete"
-                    : `Read-only · ${count} local change${count > 1 ? "s" : ""}`,
-                count === 0
-                    ? "Только чтение · YAML может быть неполным"
-                    : `Только чтение · Изменений в черновике: ${count}`,
+    const identity = n("div", (el) => {
+        el.className = "draft-identity";
+        el.appendChild(words("h2", "", "Local draft", "Локальный черновик"));
+        const status = words(
+            "span",
+            count ? "sync-status dirty" : "sync-status",
+            `Local changes: ${count}`,
+            `Изменений в черновике: ${count}`,
+        );
+        status.setAttribute("role", "status");
+        el.appendChild(status);
+    });
+    const actions = n("div", (el) => {
+        el.className = "action-buttons";
+        const save = editorButton(
+            "Download YAML profile",
+            "Скачать профиль YAML",
+            saveConfigFile,
+            "button primary",
+        );
+        save.id = "editor-save";
+        const revert = editorButton(
+            "Undo all edits",
+            "Отменить все правки",
+            revertChanges,
+        );
+        revert.id = "editor-undo-all";
+        revert.disabled = !count && !window.config.explicitEmpty.length;
+        bindLanguage(revert, (lc) => {
+            revert.textContent =
+                lc === "ru" ? "Отменить все правки" : "Undo all edits";
+            revert.title = edition
+                ? edition.undoNote[lc === "ru" ? 1 : 0]
+                : lc === "ru"
+                  ? "Вернуть обе раскладки к началу сеанса"
+                  : "Return both layouts to the start of this session";
+        });
+        const destination = n("div", (section) => {
+            section.className = "draft-destination";
+            const hint = words(
+                "small",
+                "",
+                "Saves the draft to a file on your computer.",
+                "Сохраняет черновик в файл на компьютере.",
             );
-        }),
-    );
-    bar.appendChild(
-        n("div", (group) => {
-            group.className = "action-buttons";
-            let revert = editorButton(
-                "Revert",
-                "Отменить правки",
-                revertChanges,
+            hint.id = "editor-save-note";
+            save.setAttribute("aria-describedby", hint.id);
+            section.append(save, hint);
+        });
+        const hardware = n("div", (section) => {
+            section.className = "draft-destination";
+            if (edition) {
+                edition.actions(section, {
+                    modal,
+                    words,
+                    editorButton,
+                    downloadText,
+                    formatPreviewKey,
+                    formatPreviewWord,
+                    getMode: () => window.mode,
+                    getDraft: () => window.config.marshall(),
+                    changes: computeDiff(),
+                    updateObserved(mode, observed) {
+                        // Only the mode actually observed as changed goes into the editor.
+                        // Keep the offline edits and explicit-empty intent of the other map.
+                        window.deviceState = structuredClone(observed);
+                        window.config.setRemap(
+                            mode,
+                            structuredClone(
+                                observed[mode === "mac" ? "mackeys" : "keys"],
+                            ),
+                        );
+                    },
+                    render,
+                });
+                return;
+            }
+            const apply = disabledWriteButton(
+                "Apply to keyboard",
+                "Применить к клавиатуре",
             );
-            revert.disabled =
-                count === 0 && window.config.explicitEmpty.length === 0;
-            group.appendChild(revert);
-            group.appendChild(disabledWriteButton("Write", "Запись"));
-        }),
+            apply.className = "button";
+            apply.id = "editor-apply";
+            const reason = words(
+                "small",
+                "",
+                "Writing is disabled in this version. Your keyboard will stay unchanged.",
+                "Запись отключена в этой версии. Клавиатура не изменится.",
+            );
+            reason.id = "editor-apply-note";
+            apply.setAttribute("aria-describedby", reason.id);
+            section.append(apply, reason);
+        });
+        el.append(revert, destination, hardware);
+    });
+    const note = words(
+        "p",
+        "draft-file-note",
+        ...(edition?.undoNote ?? [
+            "Undo all restores both layouts to the start of this session.",
+            "Общая отмена возвращает обе раскладки к началу сеанса.",
+        ]),
     );
+    bar.append(identity, actions, note);
 }
 
 /** Master render: toggles onboarding vs workspace and repaints dynamic parts. */
 function render() {
     // A replaced assignment control must not remain editable from an old picker.
+    const lostPicker = dismissKeycodePicker && window.keyboardInfo === null;
     dismissKeycodePicker?.(false);
     // Any pending key-capture is tied to the editor being rebuilt here; cancel
     // it so a late keypress can't land on a different key (or a null one).
@@ -2459,110 +3828,47 @@ function render() {
     g(".onboarding").style.display = connected ? "none" : "flex";
     g(".workspace").style.display = connected ? "block" : "none";
     g(".action-bar").style.display = connected ? "flex" : "none";
-    renderStatus();
+    g(".app").setAttribute("data-page", connected ? "editor" : "landing");
+    if (connected) renderStatus();
     if (connected) {
         renderToolbar();
         renderKeyboard();
         renderEditor();
         renderActionBar();
     } else {
+        expandedEditorMenu = null;
+        testArea = null;
         renderOnboarding();
     }
+    for (const refresh of sessionPanelCallbacks) refresh();
+    if (lostPicker) returnToControl();
 }
 
 // --- editing events -----------------------------------------------------
 
-function setsEqual(lhs, rhs) {
-    const diff = new Set(lhs);
-    for (const elem of rhs) {
-        if (diff.has(elem)) {
-            diff.delete(elem);
-        } else {
-            diff.add(elem);
-        }
-    }
-    return diff.size == 0;
-}
-
-function readEditorInto(
-    remap,
-    id,
-    selectorID,
-    modifierSuffix,
-    defaultMapping,
-    defaultModifiers,
-) {
-    let currentRemap = remap[id] ?? {};
-    let selectorNode = g(`#${selectorID}`);
-    let incomingID = selectorNode.getAttribute("data-value");
-    let rawAttr = selectorNode.getAttribute("data-raw");
-    // A raw value left untouched (no keycode chosen) is preserved as-is.
-    if (rawAttr !== null && !incomingID) {
-        remap[id] = { raw: Number(rawAttr) };
-        return;
-    }
-    let incomingModifiers = new Set();
-    for (let modifier of Object.keys(modifiers)) {
-        let node = g(`#modifier-${modifier}${modifierSuffix}`);
-        if (node && node.className.includes("selected")) {
-            incomingModifiers.add(modifier);
-        }
-    }
-    let modifiersEqual = setsEqual(
-        incomingModifiers,
-        new Set(defaultModifiers),
-    );
-    if (incomingID == defaultMapping && modifiersEqual) {
-        delete remap[id];
-    } else {
-        // Choosing a keycode replaces a raw value; drop it so it doesn't win
-        // in normalize/format/marshal (all of which check `raw` first).
-        delete currentRemap.raw;
-        currentRemap.key = incomingID;
-        currentRemap.modifiers = [...incomingModifiers];
-        // Only omit the field when there are truly no modifiers. Stripping it
-        // whenever it merely equals the defaults dropped the modifiers from
-        // the written keycode and produced phantom "unwritten change" diffs
-        // for keys whose default mapping carries modifiers (e.g. screenshot).
-        if (incomingModifiers.size === 0) {
-            delete currentRemap.modifiers;
-        }
-        remap[id] = currentRemap;
-    }
-}
-
-function updateKeymap(onlyAlternate) {
+// A single source of truth: every control is rendered from the local layer.
+function editAssignment(alt, change) {
     const key = window.currentKey;
-    if (!canEditKey(key) || window.keyboardInfo === null) return;
-    let remap = window.config.getRemap(window.mode);
-
-    if (onlyAlternate !== true) {
-        readEditorInto(
-            remap,
-            key.id,
-            "keycode-selector",
-            "",
-            key.defaultMapping,
-            key.defaultModifiers,
-        );
-    }
-    if (key.altID && onlyAlternate !== false) {
-        readEditorInto(
-            remap,
-            key.altID,
-            "keycode-selector-alt",
-            "-alt",
-            key.altDefaultMapping,
-            key.altDefaultModifiers,
-        );
-    }
-    window.config.setRemap(window.mode, remap);
+    if (!canEditKey(key) || !window.keyboardInfo || (alt && !key.altID)) return;
+    const id = alt ? key.altID : key.id;
+    const remaps = window.config.getRemap(window.mode);
+    const base = effectiveEntry(key, alt);
+    const current = effectiveEntry(key, alt, remaps[id]);
+    const target = change.key ?? current.key;
+    if (!target) return; // No chosen code for an untouched raw word.
+    const selected = change.modifiers ?? current.modifiers ?? [];
+    const mods = Object.keys(modifiers).filter((id) => selected.includes(id));
+    const isBase =
+        target === base.key &&
+        mods.length === (base.modifiers ?? []).length &&
+        mods.every((id) => base.modifiers.includes(id));
+    if (isBase) delete remaps[id];
+    else
+        remaps[id] = mods.length
+            ? { key: target, modifiers: mods }
+            : { key: target };
+    window.config.setRemap(window.mode, remaps);
     render();
-}
-
-function onClickModifier(event) {
-    event.currentTarget.classList.toggle("selected");
-    updateKeymap();
 }
 
 function onClickKey(event) {
@@ -2621,6 +3927,7 @@ function buildTestArea() {
                 headerRow.appendChild(
                     n("span", (l) => {
                         l.className = "test-label";
+                        l.id = "tester-label";
                         localizedText(
                             l,
                             "Try your keyboard",
@@ -2631,6 +3938,7 @@ function buildTestArea() {
                 headerRow.appendChild(
                     n("span", (hint) => {
                         hint.className = "test-hint";
+                        hint.id = "tester-hint";
                         localizedText(
                             hint,
                             "Type here to see current keyboard input. Local edits do not affect it.",
@@ -2643,6 +3951,8 @@ function buildTestArea() {
         card.appendChild(
             n("textarea", (ta) => {
                 ta.className = "test-input";
+                ta.setAttribute("aria-labelledby", "tester-label");
+                ta.setAttribute("aria-describedby", "tester-hint");
                 ta.setAttribute("rows", "3");
                 bindLanguage(ta, (locale) =>
                     ta.setAttribute(
@@ -2667,13 +3977,57 @@ function buildTestArea() {
                 bindLanguage(e, renderReadout);
             }),
         );
+        const close = editorButton("Close tester", "Закрыть поле ввода", () => {
+            card.hidden = true;
+            returnToControl(g("#editor-test"), "editor-tools");
+        });
+        close.id = "tester-close";
+        card.appendChild(close);
     });
 }
 
 // --- bootstrap ----------------------------------------------------------
 
+function projectFooter() {
+    const footer = g(".preview-notices-link");
+    if (!footer) return;
+    // Keep the packaged, local corresponding-source/licence link from HTML.
+    const notices = g(".preview-notices-link a");
+    localizedText(notices, "Source and licenses", "Исходники и лицензии");
+    const links = n("div", (list) => {
+        list.className = "project-links";
+        for (const [label, href] of [
+            ["GitHub", "https://github.com/manyfaces-coder/nuphy-legacy"],
+            ["Nupsi", "https://github.com/apelleti/nupsi"],
+        ]) {
+            list.appendChild(
+                n("a", (link) => {
+                    link.href = href;
+                    link.textContent = label;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                }),
+            );
+        }
+        list.appendChild(notices);
+    });
+    footer.appendChild(
+        n("span", (note) =>
+            localizedText(
+                note,
+                "Unofficial project · Not affiliated with NuPhy Studio",
+                "Неофициальный проект · Не связан с NuPhy Studio",
+            ),
+        ),
+    );
+    footer.appendChild(links);
+}
+
 function main() {
     applyDocumentLanguage();
+    startTheme();
+    // Register the polite live region before its first status update.
+    toastRegion();
     let app = g(".app");
     app.innerHTML = "";
 
@@ -2684,49 +4038,78 @@ function main() {
                 n("div", (brand) => {
                     brand.className = "brand";
                     brand.appendChild(
-                        n("span", (mark) => {
+                        n("i", (mark) => {
                             mark.className = "brand-mark";
-                            mark.textContent = "NL";
+                            mark.setAttribute("aria-hidden", "true");
+                        }),
+                    );
+                    brand.appendChild(
+                        n("b", (title) => {
+                            title.textContent = "NuPhy";
                         }),
                     );
                     brand.appendChild(
                         n("span", (title) => {
-                            title.className = "brand-title";
-                            localizedText(
-                                title,
-                                "NuPhy Legacy · Unofficial",
-                                "NuPhy Legacy · Неофициальное приложение",
-                            );
+                            title.textContent = "Legacy";
                         }),
                     );
                 }),
             );
             header.appendChild(
-                n("div", (right) => {
-                    right.className = "header-right";
-                    right.appendChild(languageSelect("app-language"));
-                    right.appendChild(
-                        n("a", (link) => {
-                            link.className = "github-link";
-                            link.href = "https://github.com/apelleti/nupsi";
-                            link.target = "_blank";
-                            link.rel = "noopener noreferrer";
-                            localizedText(
-                                link,
-                                "Upstream Nupsi",
-                                "Исходный Nupsi",
-                            );
+                n("nav", (nav) => {
+                    nav.className = "landing-nav";
+                    bindLanguage(nav, (locale) =>
+                        nav.setAttribute(
+                            "aria-label",
+                            locale === "ru"
+                                ? "Подключение и файлы"
+                                : "Connection and files",
+                        ),
+                    );
+                    nav.appendChild(
+                        n("span", (self) => {
+                            self.className = "nav-current";
+                            self.setAttribute("aria-current", "page");
+                            localizedText(self, "Connection", "Подключение");
                         }),
                     );
-                    right.appendChild(
-                        n("div", (pill) => (pill.className = "status-pill")),
+                    const check = editorButton(
+                        "Check snapshot",
+                        "Проверить снимок",
+                        pickSnapshot,
+                        "nav-action nav-check",
                     );
+                    const compare = languageButton(
+                        (locale) => compareWords[locale].open,
+                        openProfilePreview,
+                        "nav-action nav-preview",
+                    );
+                    nav.append(check, compare);
+                }),
+            );
+            header.appendChild(
+                n("div", (right) => {
+                    right.className = "header-right";
+                    right.appendChild(
+                        n("div", (pill) => {
+                            pill.className = "status-pill";
+                        }),
+                    );
+                    right.appendChild(languageSelect("app-language"));
+                    const theme = themeControl();
+                    theme.id = "app-theme";
+                    right.appendChild(theme);
                 }),
             );
         }),
     );
-
-    app.appendChild(n("div", (e) => (e.className = "onboarding")));
+    edition?.banner(app, modal);
+    projectFooter();
+    app.appendChild(
+        n("main", (e) => {
+            e.className = "onboarding";
+        }),
+    );
 
     app.appendChild(
         n("main", (workspace) => {
@@ -2742,24 +4125,37 @@ function main() {
                 }),
             );
             workspace.appendChild(
+                n("div", (e) => (e.className = "action-bar")),
+            );
+            workspace.appendChild(
                 n("div", (e) => (e.className = "editor-container")),
             );
-            workspace.appendChild(buildTestArea());
         }),
     );
-
-    app.appendChild(n("footer", (e) => (e.className = "action-bar")));
 
     // Offline snapshot checks must never trigger even previously granted reads.
     if (bridge.isSupported()) {
         navigator.hid.addEventListener("disconnect", (event) => {
             if (!bridge.disconnect(event.device)) return;
+            edition?.disconnected();
+            const wasEditing = window.keyboardInfo !== null;
+            const trace = activeAttempt?.trace ?? new ConnectionAttempt();
+            if (!activeAttempt) trace.at("session");
+            activeAttempt?.finishHold?.();
+            activeAttempt = null;
             window.config.resetUndo = null;
             window.keyboardInfo = null;
-            render();
+            showConnectionFailure({
+                ...trace.report(),
+                reason: "disconnected",
+                outcome: "failed",
+            });
+            // Do not replace the landing/guide opener on a pending-read failure.
+            if (wasEditing) render();
         });
     }
     render();
 }
 
-main();
+if (!edition || edition.isLocal()) main();
+else edition.refuseOrigin();

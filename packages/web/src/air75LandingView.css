@@ -1,0 +1,230 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later. Decorative, theme-invariant hardware. */
+.air75-landing-view {
+    --air75-rim: 1.8%;
+    --air75-tip-height: 15px;
+    width: 100%;
+    min-width: 0;
+    position: relative;
+    isolation: isolate;
+    pointer-events: none;
+    user-select: none;
+}
+.air75-landing-view,
+.air75-landing-view * {
+    box-sizing: border-box;
+}
+.air75-landing-rail {
+    position: absolute;
+    left: var(--air75-rim);
+    right: var(--air75-rim);
+    bottom: calc(100% + 38px);
+    display: grid;
+    grid-template-columns: repeat(var(--air75-columns), minmax(0, 1fr));
+}
+.air75-landing-plug {
+    justify-self: start;
+    width: clamp(27px, 3.5vw, 40px);
+    transform: translateX(-50%);
+    filter: drop-shadow(0 4px 4px #0002);
+}
+.air75-landing-plug::before {
+    content: "";
+    display: block;
+    height: 380px;
+    width: 34%;
+    margin-inline: auto;
+    background: linear-gradient(
+        90deg,
+        #aeafb0,
+        #e3e5e6 23%,
+        #fff 54%,
+        #d9dbdc 76%,
+        #a8aaae
+    );
+}
+.air75-landing-strain {
+    display: block;
+    height: 14px;
+    width: 58%;
+    margin-inline: auto;
+    background:
+        repeating-linear-gradient(0deg, #019d8a22 0 1px, transparent 1px 4px),
+        linear-gradient(90deg, #11a999, #27e1c1, #0aaa97);
+}
+.air75-landing-head {
+    display: grid;
+    place-items: end center;
+    height: 58px;
+    padding-bottom: 8px;
+    border-radius: 7px;
+    background:
+        linear-gradient(
+            to bottom,
+            #00cda9 0 29%,
+            #0001 29% 31%,
+            transparent 31%
+        ),
+        linear-gradient(90deg, #b3b8bb, #f6f9fa 20%, #fcfcfc 65%, #c8ccce);
+    color: #979da0;
+    font:
+        italic 900 14px/1.4 Arial,
+        sans-serif;
+}
+.air75-landing-tip {
+    display: block;
+    height: var(--air75-tip-height);
+    width: 65%;
+    margin-inline: auto;
+    background: linear-gradient(90deg, #a1a3a3, #fff, #a6abab);
+    border-radius: 0 0 4px 4px;
+}
+/* Only the rail moves into the port. Its real grid tracks stay fixed on X
+   through the transition and across a resize. Frame paint occludes the tip. */
+.onboarding:is(
+        [data-connection-phase="reading"],
+        [data-connection-phase="success"]
+    )
+    .air75-landing-rail {
+    transform: translateY(calc(38px + var(--air75-tip-height)));
+}
+@media (prefers-reduced-motion: no-preference) {
+    .air75-landing-rail {
+        transition: transform 340ms cubic-bezier(0.22, 0.72, 0.24, 1);
+    }
+    .onboarding:not([data-connection-phase="idle"]):not(
+            [data-connection-phase="choosing"]
+        )
+        .air75-landing-plug {
+        animation: none;
+    }
+    .air75-landing-plug {
+        animation: air75-landing-idle 2.5s ease-in-out 2;
+    }
+}
+@keyframes air75-landing-idle {
+    50% {
+        transform: translate(-50%, 14px);
+    }
+}
+.air75-landing-frame {
+    position: relative;
+    padding: 1.25% var(--air75-rim) 1.5%;
+    border-radius: 2.1% / 5.5%;
+    background: linear-gradient(155deg, #5b6267, #454b51 60%, #4e5359);
+    box-shadow:
+        inset 0 2px 2px #ffffff50,
+        inset 0 -4px 3px #1118,
+        0 4px 0 #373d42,
+        0 7px 7px #0003,
+        0 18px 32px -9px var(--shadow, #0006);
+}
+.air75-landing-frame::before {
+    content: "";
+    position: absolute;
+    inset: 2.6% 1.45% 3.1%;
+    border-radius: 1.5% / 4%;
+    background: #23272a;
+    box-shadow: 0 1px 1px #ffffff86;
+}
+.air75-landing-led-l,
+.air75-landing-led-r {
+    position: absolute;
+    top: 5%;
+    width: 0.52%;
+    height: 13%;
+    border-radius: 10px;
+    background: #24292d;
+    box-shadow: inset 1px 1px 2px #000a;
+}
+.air75-landing-led-l {
+    left: 0.55%;
+}
+.air75-landing-led-r {
+    right: 0.55%;
+}
+.air75-landing-board {
+    display: grid;
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    aspect-ratio: 16 / 6;
+    container-type: inline-size;
+    position: relative;
+}
+.air75-landing-row {
+    display: grid;
+    grid-template-columns: repeat(var(--air75-columns), minmax(0, 1fr));
+}
+.air75-landing-cap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    margin: 0.18cqw 0.2cqw;
+    padding: 0 0 0.37cqw;
+    border-radius: 0.88cqw;
+    background: linear-gradient(#fff, #f5f6f6 70%, #eaebeb);
+    box-shadow:
+        inset 0 1px 1px #fff9,
+        inset 0 -0.35cqw 0.07cqw #0002,
+        0 0.13cqw 0.11cqw #0008;
+    color: #49515a;
+    font:
+        650 1.43cqw/1 Arial,
+        sans-serif;
+}
+.air75-landing-cap[data-color="gray"] {
+    color: #fff;
+    background: linear-gradient(#91989a, #838a8c);
+    box-shadow:
+        inset 0 1px 1px #ffffff40,
+        inset 0 -0.35cqw 0.07cqw #0003,
+        0 0.13cqw 0.11cqw #0007;
+}
+.air75-landing-cap[data-color="yellow"] {
+    background: linear-gradient(#ffcf37, #febe00);
+}
+.air75-landing-cap[data-color="mint"] {
+    background: linear-gradient(#6ee0c9, #55d4b9);
+    color: #153e39;
+}
+.air75-landing-cap[data-color="orange"] {
+    background: linear-gradient(#ff8355, #ff6832);
+    color: #381e11;
+}
+.air75-landing-cap.is-small {
+    font-size: 1.18cqw;
+}
+.air75-landing-cap.is-arrow {
+    font-size: 2.1cqw;
+}
+.air75-landing-cap.is-pair {
+    flex-direction: column;
+    gap: 0.48cqw;
+}
+.air75-landing-shifted {
+    font-size: 1.12cqw;
+    font-weight: 550;
+}
+.air75-landing-cap svg {
+    width: 2cqw;
+    height: 2cqw;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+@media (max-width: 640px) {
+    .air75-landing-head {
+        height: 41px;
+    }
+    .air75-landing-view {
+        --air75-tip-height: 11px;
+    }
+    .air75-landing-cap {
+        border-radius: 0.7cqw;
+    }
+    .air75-landing-cap.is-small {
+        font-size: 1.35cqw;
+    }
+}

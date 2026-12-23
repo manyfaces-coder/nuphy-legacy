@@ -7,8 +7,8 @@ export const copy = {
     keyboardError: ["Keyboard error", "Ошибка подключения клавиатуры"],
     readError: ["Keymap read failed", "Не удалось прочитать раскладки"],
     keyboardAccess: [
-        "Close other keyboard apps or tabs and reconnect one Air75 V1 over a data-capable USB cable in wired mode. On Linux, you may need a udev rule.",
-        "Закрой другие приложения и вкладки для клавиатуры, затем подключи одну Air75 V1 в проводном режиме кабелем USB с передачей данных. В Linux может понадобиться правило udev.",
+        "Close other keyboard apps or tabs and reconnect one Air75 V1 over a data-capable USB cable in wired mode.",
+        "Закрой другие приложения и вкладки для клавиатуры, затем подключи одну Air75 V1 в проводном режиме кабелем USB с передачей данных.",
     ],
     keyboardModel: [
         "Connect an original Air75 V1 in wired mode.",
@@ -59,16 +59,16 @@ export const copy = {
     profileFile: ["YAML profile file", "Файл профиля YAML"],
     snapshotFile: ["JSON snapshot file", "Файл снимка JSON"],
     snapshotExported: [
-        "File integrity checked offline. Mode and freshness unverified. Snapshot download requested. RGB excluded.",
-        "Целостность файла проверена офлайн. Режим и свежесть данных не подтверждены. Запрошено скачивание снимка. RGB в него не входит.",
+        "Requested a JSON snapshot download after rereading both maps and checking file integrity. Mode and freshness unverified. Draft and RGB excluded.",
+        "Обе раскладки прочитаны повторно, целостность файла проверена. Запрошено скачивание снимка JSON без черновика и RGB. Режим и свежесть данных не подтверждены.",
     ],
     snapshotExportFailed: [
         "Snapshot export failed",
         "Не удалось экспортировать снимок",
     ],
     snapshotChecked: [
-        "Air75 V1 file integrity and reconstruction checked offline. Device state unverified. Nothing applied.",
-        "Целостность снимка Air75 V1 и восстановление данных проверены офлайн. Состояние клавиатуры не проверено. Ничего не применено.",
+        "Air75 V1 JSON: file integrity checked and keymaps reconstructed in memory. Device state unverified. No settings restored or applied.",
+        "Целостность JSON проверена офлайн. Обе раскладки Air75 V1 собраны из файла в памяти. Состояние клавиатуры не проверено. Настройки не восстановлены и не применены.",
     ],
     snapshotCheckFailed: [
         "Snapshot check failed",
@@ -91,8 +91,8 @@ export const copy = {
         "Выбери неизменённый снимок Air75 V1 в формате JSON, а не профиль YAML.",
     ],
     remapsExported: [
-        "Exported named remaps only. This file may omit settings and cannot restore lighting.",
-        "Экспортированы только именованные переназначения. Файл может содержать не все настройки и не восстанавливает подсветку.",
+        "Requested a YAML download of named remaps from a new read, not from the draft. Other settings may be missing; lighting cannot be restored.",
+        "Запрошено скачивание YAML с именованными назначениями из нового чтения, не из черновика. В файле могут отсутствовать настройки; подсветку он не восстанавливает.",
     ],
     exportFailed: ["Export failed", "Не удалось экспортировать переназначения"],
     customPreset: [
@@ -129,4 +129,128 @@ export function keyboardProblem(error) {
     )
         return copy.chooseOne;
     return copy.keyboardAccess;
+}
+
+// Presentation only. Keys are stable IDs from the existing effect catalog.
+export const effectLabelRu = {
+    0: "Выкл.",
+    1: "Постоянный свет",
+    2: "Дыхание",
+    3: "Радужное колесо",
+    4: "Угасающая вспышка",
+    5: "Капли дождя",
+    6: "Радужная рулетка",
+    7: "Световая рябь",
+    8: "Мерцающие звёзды",
+    9: "Исчезающая тень",
+    10: "Ретро-змейка",
+    11: "Неоновый поток",
+    12: "Отклик",
+    13: "Синусоида",
+    14: "Сканирование",
+    15: "Ветряная мельница",
+    16: "Цветной каскад",
+    17: "Цветение",
+    18: "Вихрь",
+    19: "Столкновение",
+};
+
+// Report fields are constructed by ConnectionAttempt. No exception text is rendered.
+export function connectionMessage({ stage, reason, mode }) {
+    const layout = mode === "mac" ? "Mac" : "Windows";
+    const messages = {
+        "insecure": [
+            "USB requires a secure context. Check the local launcher address.",
+            "Для USB нужна безопасная страница. Проверь локальный адрес запуска.",
+        ],
+        "unavailable": [
+            "WebHID is unavailable. Check browser support. The guide works offline.",
+            "WebHID недоступен. Проверь поддержку браузером. Справочник работает автономно.",
+        ],
+        "cancelled": [
+            "Selection cancelled. No layout was requested.",
+            "Выбор отменён. Запросов раскладок не было.",
+        ],
+        "empty": [
+            "The chooser returned no keyboard. No layout was requested.",
+            "Окно выбора не вернуло клавиатуру. Запросов раскладок не было.",
+        ],
+        "unsupported": [
+            "Selection unsupported. Check the original wired Air75 V1 and its interface.",
+            "Выбор не поддерживается. Проверь модель Air75 V1 и проводной интерфейс.",
+        ],
+        "ambiguous": [
+            "Selection is ambiguous. Check for duplicate devices or interfaces.",
+            "Выбор неоднозначен. Проверь, нет ли повторяющихся устройств или интерфейсов.",
+        ],
+        "disconnected": [
+            "Connection lost. Check the USB connection and stop here.",
+            "Связь прервана. Проверь USB-подключение и остановись.",
+        ],
+        "stale": [
+            "Session changed. Discard this result.",
+            "Сеанс изменился. Не используй этот результат.",
+        ],
+        "busy": [
+            "Access is busy. Check for a pending operation or another tab.",
+            "Доступ занят. Проверь незавершённые операции и другие вкладки.",
+        ],
+        "lock-unavailable": [
+            "The browser cannot coordinate tabs. Check support for Web Locks.",
+            "Браузер не может согласовать вкладки. Проверь поддержку Web Locks.",
+        ],
+        "timeout": [
+            "The operation timed out and may still be pending. Stop here.",
+            "Время ожидания истекло. Операция может продолжаться. Остановись.",
+        ],
+    };
+    const steps = {
+        chooser: [
+            "The chooser failed. Check WebHID availability in this window.",
+            "Ошибка окна выбора. Проверь доступность WebHID в этом окне.",
+        ],
+        selection: [
+            "Could not verify the selection. Check the model and interface.",
+            "Не удалось проверить выбор. Проверь модель и интерфейс.",
+        ],
+        reservation: [
+            "Access could not be reserved. Check for another open tab.",
+            "Не удалось получить доступ. Проверь другие вкладки.",
+        ],
+        open: [
+            "Could not open the interface. Check for another keyboard app.",
+            "Не удалось открыть интерфейс. Проверь другие приложения клавиатуры.",
+        ],
+        request: [
+            `The ${layout} request failed. Check the USB connection.`,
+            `Ошибка запроса раскладки ${layout}. Проверь USB-подключение.`,
+        ],
+        receive: [
+            `Could not receive the ${layout} layout. Check the USB connection.`,
+            `Не удалось получить раскладку ${layout}. Проверь USB-подключение.`,
+        ],
+        validation: [
+            `The ${layout} layout failed validation. Check model compatibility.`,
+            `Раскладка ${layout} не прошла проверку. Проверь совместимость модели.`,
+        ],
+        pair: [
+            "Could not verify the layout pair. Keep the diagnostic for review.",
+            "Не удалось проверить пару раскладок. Сохрани сведения для проверки.",
+        ],
+        close: [
+            "Closing the interface failed. Stop and check pending operations.",
+            "Ошибка закрытия интерфейса. Остановись и проверь незавершённые операции.",
+        ],
+        editor: [
+            "The editor could not open. Check the app build and browser.",
+            "Редактор не открылся. Проверь сборку и браузер.",
+        ],
+    };
+    return (
+        messages[reason] ??
+        steps[stage] ?? [
+            "Session unavailable. Check the local page and session status.",
+            "Сеанс недоступен. Проверь локальную страницу и состояние сеанса.",
+        ]
+    );
 }

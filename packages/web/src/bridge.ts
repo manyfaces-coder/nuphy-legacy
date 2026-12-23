@@ -15,6 +15,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+import type { ConnectionAttempt } from "./connection.js";
 import {
     LightingOptions,
     NuPhyKeyboard,
@@ -43,6 +44,8 @@ import {
     isVendorCollection,
     keyboardFromHidDevice,
 } from "./webHidTransport.js";
+
+import { compareLightingReportSizes } from "./rgbReportSizes.js";
 
 export { WRITES_DISABLED, describeAir75Word };
 export { diagnosticOrder } from "./webHidTransport.js";
@@ -103,16 +106,28 @@ export function isSupported(): boolean {
     return "hid" in navigator;
 }
 
-function adopt(devices: HIDDevice[], token: number): KeyboardInfo | null {
-    if (token !== session) throw new Error("Keyboard selection changed.");
+function adopt(
+    devices: HIDDevice[],
+    token: number,
+    trace?: ConnectionAttempt,
+): KeyboardInfo | null {
+    trace?.at("selection");
+    if (token !== session) {
+        trace?.fail("stale");
+        throw new Error("Keyboard selection changed.");
+    }
     const candidates = devices.filter(isVendorCollection);
-    if (candidates.length > 1)
+    if (candidates.length > 1) {
+        trace?.fail("ambiguous");
         throw new Error("Ambiguous keyboard selection. Connect one Air75 V1.");
+    }
     const device = candidates[0] ?? null;
     if (device === null) {
+        trace?.fail(devices.length ? "unsupported" : "empty");
         return null;
     }
     if (disconnectedIn.get(device) === token) {
+        trace?.fail("disconnected");
         throw new Error(
             "Keyboard disconnected during selection. Choose it again.",
         );
@@ -126,7 +141,9 @@ function adopt(devices: HIDDevice[], token: number): KeyboardInfo | null {
 }
 
 /** Prompts the user to pick their keyboard. Must be called on a user gesture. */
-export async function connect(): Promise<KeyboardInfo | null> {
+export async function connect(
+    trace?: ConnectionAttempt,
+): Promise<KeyboardInfo | null> {
     invalidateKeyboard();
     const token = session;
     const devices = await navigator.hid.requestDevice({
@@ -139,7 +156,7 @@ export async function connect(): Promise<KeyboardInfo | null> {
             },
         ],
     });
-    return adopt(devices, token);
+    return adopt(devices, token, trace);
 }
 
 /** Re-adopts a keyboard the user has already granted access to, if any. */
@@ -185,24 +202,32 @@ export type CurrentRemaps = YamlProfile;
 
 async function readBoth<T>(
     finish: (kb: NuPhyKeyboard, win: number[], mac: number[]) => Promise<T>,
+    trace?: ConnectionAttempt,
 ): Promise<T> {
     const kb = requireKeyboard();
     if (!selected) throw new Error("The keyboard was unplugged.");
     const token = session;
-    const result = await readKeymapPair(selected, (win, mac) =>
-        finish(kb, win, mac),
+    const result = await readKeymapPair(
+        selected,
+        (win, mac) => finish(kb, win, mac),
+        trace,
     );
     if (session !== token)
         throw new Error("Keyboard disconnected or changed during read.");
     return result;
 }
 
-export async function readCurrentRemaps(): Promise<CurrentRemaps | null> {
+export async function readCurrentRemaps(
+    trace?: ConnectionAttempt,
+): Promise<CurrentRemaps | null> {
     if (keyboard === null) return null;
-    return readBoth(async (kb, win, mac) => ({
-        keys: remapsFromKeymap(kb.descriptor, win, "win"),
-        mackeys: remapsFromKeymap(kb.descriptor, mac, "mac"),
-    }));
+    return readBoth(
+        async (kb, win, mac) => ({
+            keys: remapsFromKeymap(kb.descriptor, win, "win"),
+            mackeys: remapsFromKeymap(kb.descriptor, mac, "mac"),
+        }),
+        trace,
+    );
 }
 
 export async function exportSnapshot(): Promise<string> {
@@ -227,6 +252,12 @@ export async function diagnoseReads(
     return token === session && device === selected && !signal.aborted
         ? result
         : diagnosticFailure("session-ended", result.completed, sequence);
+}
+
+/** Only the metadata already on the adopted object; no HID calls. */
+export function inspectRgbReportSizes() {
+    if (!selected || !keyboard) return null;
+    return compareLightingReportSizes(selected.collections);
 }
 
 export async function checkSnapshot(text: string): Promise<void> {

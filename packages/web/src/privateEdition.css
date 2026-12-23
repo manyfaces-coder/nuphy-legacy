@@ -1,0 +1,60 @@
+.private-banner,
+.private-result:not(:empty) {
+    padding: 0.65rem clamp(1rem, 4vw, 3rem);
+    border-bottom: 1px solid var(--mint, #55d4b9);
+    overflow-wrap: anywhere;
+}
+.private-banner {
+    font-weight: 800;
+}
+.private-result:not(:empty) {
+    border-inline-start: 0.35rem solid var(--mint, #55d4b9);
+}
+.private-result[data-status="uncertain"] {
+    border-inline-start-color: #dd6138;
+}
+.private-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+.private-panel {
+    display: grid;
+    gap: 0.8rem;
+    min-width: 0;
+}
+.private-panel input {
+    max-width: 100%;
+    width: 100%;
+}
+.private-panel .private-diff {
+    max-height: 12rem;
+    overflow: auto;
+    padding-inline-start: 1.5rem;
+}
+.private-panel .private-diff:empty {
+    display: none;
+}
+.private-panel p,
+.private-panel li {
+    overflow-wrap: anywhere;
+}
+
+.private-panel .private-backup-steps {
+    margin: 0;
+    padding-inline-start: 1.6em;
+    list-style: decimal outside;
+    min-width: 0;
+}
+.private-backup-steps > li {
+    padding-inline-start: 0.28em;
+    line-height: 1.4;
+}
+.private-backup-steps > li + li {
+    margin-block-start: 0.45em;
+}
+.private-backup-steps > li::marker {
+    color: var(--accent-text);
+    font-weight: 800;
+}

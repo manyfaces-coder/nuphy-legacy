@@ -1,0 +1,314 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.rgb-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.6rem clamp(1rem, 4vw, 3rem);
+    border-bottom: 1px solid var(--line);
+}
+.rgb-bar .private-banner {
+    flex: 1 1 30rem;
+    border: 0;
+    padding: 0;
+    font-size: 0.94rem;
+}
+.rgb-bar #rgb-open {
+    color: var(--accent-text);
+}
+.modal-card.rgb-card {
+    max-width: 55rem;
+    padding: clamp(12px, 3vw, 26px);
+}
+.rgb-card [hidden] {
+    display: none !important;
+}
+.rgb-card h3 {
+    margin: 0;
+}
+.rgb-plate {
+    margin: 1rem auto 0.8rem;
+    padding: 3.3% 3.5% 4.6%;
+    border-radius: 1rem;
+    background: #14161a;
+}
+.rgb-plate .air75-landing-view {
+    pointer-events: auto;
+}
+.rgb-plate[data-effect="12"] [data-cap] {
+    cursor: pointer;
+}
+.rgb-plate[data-effect="1"] .air75-landing-frame::before {
+    background: color-mix(in srgb, var(--rgb-color) 80%, #191a20);
+    box-shadow: 0 0 2.6cqw var(--rgb-color);
+}
+.rgb-plate[data-effect="1"] [data-cap],
+.rgb-plate [data-cap].rgb-pulse {
+    box-shadow:
+        inset 0 1px 1px #fff6,
+        inset 0 -0.4cqw 0.4cqw color-mix(in srgb, var(--rgb-color) 54%, #191a20),
+        0 0 0.6cqw var(--rgb-color);
+}
+.rgb-plate[data-effect="12"] [data-cap].rgb-pulse {
+    position: relative;
+    background: color-mix(in srgb, var(--rgb-color) 72%, white);
+    color: #15191b;
+    z-index: 1;
+    box-shadow:
+        0 0 0 0.34cqw var(--rgb-color),
+        0 0 2.4cqw 0.6cqw var(--rgb-color);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .rgb-plate[data-effect="12"] [data-cap] {
+        transition: box-shadow 0.3s;
+    }
+    .rgb-plate[data-effect="12"] [data-cap].rgb-pulse {
+        transition: none;
+    }
+}
+.rgb-controls,
+.rgb-line,
+.rgb-colors,
+.rgb-modes,
+.rgb-actions,
+.rgb-review {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+.rgb-card .button {
+    margin: 0;
+    height: auto;
+    min-height: 2.45rem;
+    white-space: normal;
+}
+.rgb-line,
+.rgb-controls {
+    justify-content: space-between;
+}
+.rgb-line {
+    min-height: 2.5rem;
+    margin-bottom: 0.85rem;
+}
+.rgb-card .rgb-caption,
+#rgb-status {
+    margin: 0;
+    font-size: 0.94rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.rgb-modes {
+    background: var(--chip);
+    padding: 0.22rem;
+    border-radius: 0.9rem;
+    gap: 0;
+}
+.rgb-modes .button {
+    border: 0;
+    background: transparent;
+    padding: 0.45rem 0.85rem;
+}
+.rgb-modes .button[aria-pressed="true"],
+#rgb-confirm,
+#rgb-apply:enabled {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+.rgb-colors label {
+    font-weight: 800;
+    font-size: 0.9rem;
+}
+#rgb-color {
+    width: 3rem;
+    height: 2.55rem;
+    padding: 0.12rem;
+    cursor: pointer;
+}
+#rgb-hex {
+    font:
+        600 1rem ui-monospace,
+        monospace;
+    width: 7.1rem;
+    padding: 0.5rem;
+}
+#rgb-hex[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+.rgb-swatches {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 0.6rem;
+    flex: 1 0 100%;
+    padding: 0.5rem 0.24rem;
+}
+.rgb-swatches .button {
+    background: var(--tone);
+    font-size: 0;
+    height: 2.45rem;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid #0002;
+    border-radius: 0.7rem;
+}
+.rgb-swatches .button[aria-pressed="true"] {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+.rgb-card .button:focus-visible {
+    outline: 3px dashed var(--accent-text);
+    outline-offset: 3px;
+}
+.rgb-card .button:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+.rgb-actions,
+.rgb-review {
+    justify-content: flex-end;
+}
+.rgb-actions {
+    margin-top: 0.9rem;
+}
+#rgb-status {
+    margin: 0.8rem 0;
+}
+#rgb-status[data-result="uncertain"] {
+    color: var(--danger);
+}
+#rgb-status[data-result="sent"] {
+    color: var(--accent-text);
+}
+.rgb-review {
+    border: 1px solid var(--line);
+    border-radius: 0.8rem;
+    padding: 0.9rem;
+}
+.rgb-review > p,
+.rgb-review > strong {
+    flex-basis: 100%;
+    margin: 0;
+}
+.rgb-review > p {
+    font-size: 0.94rem;
+    line-height: 1.45;
+}
+@media (max-width: 580px) {
+    .rgb-swatches {
+        grid-template-columns: repeat(5, 1fr);
+    }
+    .rgb-colors {
+        gap: 0.4rem;
+    }
+    .rgb-modes {
+        width: 100%;
+    }
+    .rgb-modes .button {
+        flex: 1;
+        padding-inline: 0.35rem;
+    }
+    .rgb-controls,
+    .rgb-card .button {
+        max-width: 100%;
+    }
+    .rgb-review .button {
+        width: 100%;
+    }
+}
+.rgb-live,
+.rgb-backup {
+    display: grid;
+    gap: 0.65rem;
+    margin-top: 1rem;
+    padding: 1rem;
+    background: var(--chip);
+    border-radius: 1rem;
+}
+.rgb-live p {
+    margin: 0;
+    line-height: 1.45;
+}
+.rgb-facts,
+.rgb-seen,
+.rgb-tick {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.rgb-facts {
+    justify-content: space-between;
+    color: var(--accent-text);
+}
+.rgb-tick {
+    flex-wrap: nowrap;
+    line-height: 1.4;
+}
+.rgb-tick input {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--accent);
+}
+.rgb-seen input {
+    padding: 0.5rem;
+    min-width: 0;
+    max-width: 100%;
+    flex: auto;
+}
+.rgb-live .rgb-actions {
+    margin-top: 0;
+    justify-content: start;
+}
+.rgb-live > .button,
+.rgb-backup > .button {
+    justify-self: start;
+}
+.rgb-backup {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+.rgb-backup input {
+    min-width: 0;
+    max-width: 100%;
+}
+#rgb-summary {
+    overflow-wrap: anywhere;
+}
+#rgb-status {
+    white-space: normal;
+}
+.rgb-details {
+    margin-block: 0.5rem;
+    font-size: 0.94rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.rgb-details summary {
+    cursor: pointer;
+    color: var(--accent-text);
+    font-weight: 700;
+}
+.rgb-review .rgb-order,
+.rgb-review .rgb-diffs {
+    flex: 1 0 100%;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.rgb-backup p,
+.rgb-diffs p {
+    margin: 0;
+    line-height: 1.45;
+    font-size: 0.94rem;
+}
+.rgb-card .rgb-review .rgb-tick {
+    flex-basis: 100%;
+}
+.rgb-copies .rgb-actions {
+    justify-content: flex-start;
+}
+.rgb-live,
+.rgb-backup {
+    grid-template-columns: minmax(0, 1fr);
+}

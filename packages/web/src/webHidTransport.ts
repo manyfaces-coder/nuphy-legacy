@@ -15,6 +15,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
+import type { ConnectionAttempt } from "./connection.js";
 import {
     AIR75,
     DATA_REPORT_ID,
@@ -99,10 +100,12 @@ function checkDevice(device: HIDDevice) {
 type Owner = { cancelled: boolean };
 const owners = new WeakMap<HIDDevice, Owner>();
 
-function acquire(device: HIDDevice): Owner {
+function acquire(device: HIDDevice, trace?: ConnectionAttempt): Owner {
     checkDevice(device);
-    if (owners.has(device))
+    if (owners.has(device)) {
+        trace?.fail("busy");
         throw new Error("A keymap read is already in progress.");
+    }
     const owner = { cancelled: false };
     owners.set(device, owner);
     return owner;
@@ -126,6 +129,7 @@ export function cancelDeviceOperations(device: HIDDevice) {
 async function openChannels(
     device: HIDDevice,
     transaction?: Owner,
+    trace?: ConnectionAttempt,
 ): Promise<HidChannels> {
     const owner = transaction ?? acquire(device);
     let closed = false;
@@ -136,7 +140,12 @@ async function openChannels(
         if (busy) throw new Error("A feature report is still pending.");
         closed = true;
         try {
-            await device.close();
+            try {
+                await device.close();
+            } catch (error) {
+                trace?.closing(error);
+                throw error;
+            }
             // A direct getKeymap must also discard a result if disconnected
             // while its final close was pending.
             checkOwner(device, owner);
@@ -149,7 +158,8 @@ async function openChannels(
     if (!device.opened) {
         try {
             await device.open();
-        } catch {
+        } catch (error) {
+            trace?.caught(error);
             if (!transaction) release(device, owner);
             throw new PermissionsError(hidAccessFailureMessage("web"));
         }
@@ -164,6 +174,9 @@ async function openChannels(
             const result = await run();
             checkOwner(device, owner);
             return result;
+        } catch (error) {
+            trace?.caught(error);
+            throw error;
         } finally {
             busy = false;
         }
@@ -171,6 +184,7 @@ async function openChannels(
 
     return {
         async sendRequestReport(report) {
+            trace?.at("request", trace.mode);
             const bytes = checkedRequest(report);
             await stage(() =>
                 device.sendFeatureReport(bytes[0]!, bytes.subarray(1)),
@@ -180,16 +194,23 @@ async function openChannels(
             throw new Error(WRITES_DISABLED);
         },
         async receiveDataReport(reportId) {
+            trace?.at("receive", trace.mode);
             if (reportId !== DATA_REPORT_ID)
                 throw new Error("Unexpected feature report ID.");
             const view = await stage(() =>
                 device.receiveFeatureReport(reportId),
             );
-            return new Uint8Array(
+            trace?.at("validation", trace.mode);
+            const bytes = new Uint8Array(
                 view.buffer,
                 view.byteOffset,
                 view.byteLength,
             );
+            // The core parser still decides validity. Preserve observable
+            // shape failures even when its finally-close also throws.
+            if (trace && (bytes.length !== 1032 || bytes[0] !== DATA_REPORT_ID))
+                trace.fail("invalid-data");
+            return bytes;
         },
         close,
     };
@@ -209,17 +230,21 @@ export function keyboardFromHidDevice(device: HIDDevice): NuPhyKeyboard {
 export async function readKeymapPair<T>(
     device: HIDDevice,
     finish: (win: number[], mac: number[]) => Promise<T>,
+    trace?: ConnectionAttempt,
 ): Promise<T> {
-    const owner = acquire(device);
+    const owner = acquire(device, trace);
     try {
         const kb = new NuPhyKeyboard(descriptor, {
             productString: device.productName,
-            open: () => openChannels(device, owner),
+            open: () => openChannels(device, owner, trace),
         });
+        trace?.at("open", "win");
         const win = await kb.getKeymap("win");
         checkOwner(device, owner);
+        trace?.at("open", "mac");
         const mac = await kb.getKeymap("mac");
         checkOwner(device, owner);
+        trace?.at("pair");
         const result = await finish(win, mac);
         checkOwner(device, owner);
         return result;

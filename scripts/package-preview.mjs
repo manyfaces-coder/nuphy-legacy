@@ -177,6 +177,10 @@ try {
     );
     for (const file of [
         "index.html",
+        "ru/air75-v1/index.html",
+        "en/air75-v1/index.html",
+        "guide-assets/guide.css",
+        "guide-assets/location.js",
         "licenses/GPL-3.0.txt",
         "licenses/yaml-ISC.txt",
         "licenses/Nunito-OFL-1.1.txt",

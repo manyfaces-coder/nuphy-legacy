@@ -1,0 +1,191 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later. The offline guide only. */
+dialog.air75-guide {
+    width: min(76rem, calc(100% - 1.25rem));
+    max-height: 94vh;
+    max-height: 94dvh;
+}
+.air75-guide .air75-guide-reader {
+    display: grid;
+    grid-template-columns: minmax(0, 1.24fr) minmax(17rem, 0.9fr);
+    align-items: start;
+    gap: clamp(0.75rem, 2vw, 1.5rem);
+    min-height: 0;
+}
+.air75-guide .air75-guide-detail {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    max-height: 100%;
+    display: grid;
+    gap: 1.2rem;
+    padding: clamp(0.75rem, 2.3vw, 1.5rem);
+    background: var(--canvas);
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+}
+.air75-guide-detail .air75-landing-view {
+    order: -1;
+}
+.air75-guide .air75-guide-kicker {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+}
+.air75-guide #air75-guide-current {
+    margin: 0.3rem 0;
+    font-size: clamp(1.1rem, 2.2vw, 1.6rem);
+    line-height: 1.2;
+}
+.air75-guide #air75-guide-sequence {
+    color: var(--accent-text);
+    font-weight: 750;
+    font-size: clamp(1.15rem, 2.2vw, 1.65rem);
+}
+.air75-guide-explanation {
+    margin-block-start: 0.45rem;
+}
+.air75-guide-detail-warning {
+    display: block;
+    color: var(--warning);
+    margin-block-start: 0.4rem;
+}
+.air75-guide-detail [data-cap][data-highlighted="true"] {
+    outline: max(1px, 0.29cqw) solid #fff;
+    outline-offset: -0.24cqw;
+    background: #123e43;
+    color: white;
+    box-shadow: inset 0 0 0 0.65cqw #046b65;
+    text-decoration: underline;
+    text-underline-offset: 0.14em;
+}
+.air75-guide-reader #air75-guide-results {
+    align-self: stretch;
+    max-height: 100%;
+    min-width: 0;
+    padding-right: 0.25rem;
+}
+.air75-guide .air75-guide-list li {
+    border: 1px solid transparent;
+}
+.air75-guide .air75-guide-list [data-selected="true"] {
+    border-color: var(--accent-text);
+    box-shadow: inset 0.22rem 0 var(--accent-text);
+}
+.air75-guide .air75-guide-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-block-start: 0.45rem;
+}
+.air75-guide-choices button {
+    min-height: 36px;
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.air75-guide-choices [aria-pressed="true"] {
+    border-color: var(--accent-text);
+    color: var(--accent-text);
+}
+.air75-guide-choices [aria-pressed="true"]::before {
+    content: "✓ ";
+}
+.air75-guide-summary #air75-guide-status {
+    margin: 0;
+}
+@media (min-width: 45.01rem) and (min-height: 40.01rem) {
+    .air75-guide .air75-guide-reader {
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .air75-guide-reader #air75-guide-results {
+        overflow-y: auto;
+    }
+}
+@media (max-width: 45rem), (max-height: 40rem) {
+    dialog.air75-guide[open] {
+        display: block;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    dialog.air75-guide > * + * {
+        margin-block-start: 0.65rem;
+    }
+    .air75-guide .air75-guide-reader {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .air75-guide .air75-guide-detail {
+        max-height: none;
+        overflow: visible;
+        gap: 0.75rem;
+    }
+    .air75-guide-detail .air75-landing-view {
+        order: 0;
+        width: min(100%, 30rem);
+        justify-self: center;
+    }
+    .air75-guide-reader #air75-guide-results {
+        overflow: visible;
+        max-height: none;
+        padding: 0;
+        scrollbar-gutter: auto;
+    }
+}
+@media (max-width: 35rem) {
+    .air75-guide .air75-guide-header {
+        gap: 0.3rem 0.45rem;
+    }
+    .air75-guide .air75-guide-fields {
+        gap: 0.4rem;
+    }
+}
+.air75-guide .air75-guide-back {
+    display: none;
+}
+@media (max-width: 45rem), (max-height: 40rem) {
+    .air75-guide .air75-guide-back:not([hidden]) {
+        display: inline-block;
+        justify-self: start;
+        padding: 0.35rem 0.55rem;
+    }
+}
+@media (min-width: 45.01rem) and (min-height: 40.01rem) {
+    .air75-guide-detail .air75-landing-view {
+        width: min(100%, 34rem);
+        justify-self: center;
+    }
+}
+.air75-guide .air75-guide-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+}
+.air75-guide-header .air75-guide-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 1.75rem;
+    line-height: 1;
+}
+@media (max-width: 45rem), (max-height: 40rem) {
+    dialog.air75-guide[open] {
+        padding-block-start: 0;
+        scroll-padding-block-start: 5rem;
+    }
+    .air75-guide .air75-guide-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--surface);
+        padding-block: 0.65rem;
+        border-bottom: 1px solid var(--line);
+    }
+}

@@ -9,3 +9,5 @@ res/
 util/
 example.yml
 **/*.md
+
+**/dist-private/
