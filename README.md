@@ -2,30 +2,68 @@
 
 English · [Русский](README.ru.md)
 
-An unofficial, open-source configurator for legacy NuPhy keyboards. **NuPhy Legacy** is a working name. This independent project is unaffiliated with NuPhy Studio.
+**NuPhy Legacy** is an unofficial web configurator and shortcut guide for the original **NuPhy Air75 V1**. Look up a shortcut without a keyboard, compare local files, or edit a local draft after reading a wired board. This independent project is not affiliated with NuPhy Studio.
 
-> **Read-only preview for the wired Air75 V1.** Keyboard and RGB writes are disabled. You can edit a local profile. YAML exports can omit device settings and cannot restore lighting. Keep your original files.
+## Offline comparison and connection details · 14F8
 
-## What works today
+Open **NuPhy-14F8-Rehearsal.html** directly to compare two Static requests and record simulations or existing observations. No server or keyboard is needed. The page holds 12 pairs until cleared or closed. JSON export is explicit. Both app editions show optional connection details before the editor, including the known layout and cleanup failure when observable. The guide now rejects a partial key in the middle of a chord. [Evidence](docs/reports/task-14f8.md) · [Decision](docs/reports/task-14f8-decision.md)
 
-| Status | Scope |
-|---|---|
-| Implemented | WebHID connection and reading both keymaps, local remapping with modifiers and presets, per-key override removal and undo, YAML import and export, raw keymap snapshots and offline verification. The main editor and guide can switch between English and Russian without reloading. |
-| Observed on hardware | Before this fork, an Air75 V1 on macOS and Chrome connected, exported YAML and applied a physical remap. Onboard Fn lighting worked. On revision `e2a8abc`, the owner reported a wired Air75 V1 connection, JSON snapshot export, and a successful offline file check. Device writes and restore on that revision were not tested. |
-| Offline development only | Keymap write/readback [simulation](docs/reports/task-06.md). It is not connected to WebHID and does not enable writing to the keyboard. |
-| Experimental, disabled | Host RGB worked once and then failed repeatedly. Protocol encoders remain available for offline tests. |
-| Planned | Verified hardware restore and writes, original accessible UI, complete localization, indexable guide pages and offline desktop apps for macOS, Windows and Linux. |
+## Offline RGB diagnostic · 14F5
+
+The [standalone reader](docs/reports/task-14f5.md) simulates profile and palette reads and compares existing local response pairs. With development dependencies installed, run `pnpm build:rgb-reader` followed by `node packages/core/diagnostic/dist/cli.js demo`. Neither app bundle includes this tool. [Physical acquisition remains blocked](docs/reports/task-14f5-safety.md).
+
+## Private local beta · Task 14F14D
+
+**Saved RGB receipt · History** is available under RGB lighting without connecting. A verified write count and closed connection can coexist with an unconfirmed receipt. Older 14F14C successes lack the new acknowledgment and appear uncertain. Export the JSON before confirming another plan. Check the timestamp, requested color and complete contents against the first export. A storage failure may leave an older record or none. History cannot establish current light or restore settings. Stop on any storage error, incomplete or uncertain result. Never retry to recover history. Stage 1 is accepted. The previous Stage 2 has only visual confirmation. Physical testing requires independent approval.
+
+**Experimental Static** is limited to the observed wired Air75 V1 setup with the Mac switch. Close other clients. Confirm steady single-color lighting and use **Read RGB**. Selector SETs can affect the keyboard. The selected position, saved preset 2, draft and your visual note are separate. Reaction stays preview-only.
+
+- Choose a color or enter HEX and use **Apply** to review every write. From red, a matching draft selects preset 2 directly. A different draft replaces preset 2 before selection. From position 2, a matching draft needs no change. A new draft first selects red, then replaces and reselects preset 2. Red may appear briefly or remain after interruption.
+- **Select original red** from position 2 leaves the palette alone. Entering #FF0000 as the draft instead targets preset 2. A malformed draft blocks only Apply. Stop at any unsupported or unexpected position. Do not change it or repeat the read.
+- Before replacement, opt in to a separate verified browser copy or download and reselect the original palette. **Browser palette backups** offers export and deletion for this site and browser profile. Export checks the SHA-256 saved with each new copy. Older browser copies without a digest remain listed but cannot be exported. These local copies are unencrypted and may disappear when site data is cleared. Files never supply outgoing data. Neither kind of backup restores lighting.
+
+Confirm only the listed sequence. Each write sends a whole record. Hidden changes and permanent replacement are possible. Stop on any discrepancy or failure. Keep the backup and message. No Fn, retry, reconnect or restore. The owner saw orange change to red on 14F14. Further physical tests require independent approval. [Evidence and review limits](docs/HARDWARE_VALIDATION.md#task-14f14c).
+
+Type `Fn+Tab` as text in the guide to see all three possible completions. The diagram shows one full combination at a time. The orange **Undo all edits** button asks before discarding both local drafts. **Tools → Check RGB report sizes** shows browser and expected payload bytes above the copyable JSON. The check uses existing metadata only. [Targeted retest and evidence](docs/reports/task-14f7.md).
+
+The **standard build stays read-only**. Only the separate `pnpm build:private` output adds explicit keymap Apply and Restore in the editor on loopback. It is not a public release or a recovery utility. No URL, preference or console switch enables writes in the standard bundle. In the Mac ZIP start with **START-HERE.md**. No development install is required to use the prebuilt files. Physical compatibility, response freshness and recovery are not certified.
+
+For one chosen mode, review the exact changed positions, download and reselect the original full snapshot, then explicitly confirm. A second-mode draft is not written. A normal return after matching reads requires the original file and a separate review and confirmation in the same session; it does not mean factory reset. If a send might have happened and the reads are uncertain, **stop and retain the original backup. Do not retry, reconnect to resume or force a restore.** Firmware writes remain disabled. Everything below describes the standard build unless explicitly marked otherwise. [Private beta policy](docs/HARDWARE_VALIDATION.md#task-13-private-local-build).
+
+## Try it without a keyboard
+
+In the unpacked site, open `en/air75-v1/index.html` or `ru/air75-v1/index.html`. Choose **Sleep → Turn sleep off**: the card shows **Fn + Tab + S**. Its language link opens the same card in Russian. Each page contains all 24 cards, including the reset warning, in ordinary HTML. Find a word with Ctrl/Cmd+F or print the page. No JavaScript, USB, server or internet is needed to read it. Only the linked manufacturer PDF is external.
+
+To open that card directly on the [local server](#development): [English](http://127.0.0.1:4173/en/air75-v1/index.html#sleep-off) · [Русский](http://127.0.0.1:4173/ru/air75-v1/index.html#sleep-off). These links point to your own computer, not a published site. Open the configurator itself on localhost or HTTPS, not as a file.
+
+## What has been checked?
+
+| Environment | Evidence | What it does not establish |
+|---|---|---|
+| Linux, isolated Chromium; synthetic Air75 V1 | The 09D audit exercised connection and local edits, both modes, EN/RU, themes, guide and secondary dialogs. The static guides use the same card data. | No physical devices, real writes or recovery. See [local reproduction](docs/LOCAL_PREVIEW.md). |
+| Node.js 22.14.0, pnpm 12.29.0; offline fixtures | Keymap decoding, profile migration, snapshot checks and mock-only transaction/readback tests. | A simulated transaction is not available as a device action. |
+| One wired Air75 V1, Chrome on macOS (historical owner report, `e2a8abc`) | Connected, exported a JSON snapshot and checked that file offline. Firmware, browser and OS versions were not recorded. | No independent proof of current device state, mode identity or restore capability. [Evidence and prior upstream observations](docs/HARDWARE_VALIDATION.md). |
+| Other browsers, OSes, models and wireless configuration | No compatibility claim for this build. The guide covers the original Air75 only. | Native apps are a future possibility, not downloads. |
+
+**In the standard build, writes to the keyboard, RGB control from the app and physical restore are disabled.** The keyboard's own Fn shortcuts are reference material, not buttons that send commands. A YAML profile is a sparse set of named remaps; a JSON snapshot preserves both raw 256-word keymaps. Neither file backs up lighting or firmware. Keep the originals.
 
 Air60 and Halo75 data are inherited references. The application accepts only the Air75 identity. Browser and USB identifiers alone cannot establish a hardware revision or firmware version. No wireless or newer-model support is claimed.
 
+The start screen shows an **example Mac layout**, not a reading from your keyboard. Open the guide or compare/check local files without USB. Use **Connect keyboard** to enter the real editor after a successful read. The theme initially follows the system (dark fallback); only an explicit theme or language choice is stored, when storage is available. The decorative keycaps are not controls.
+
+Search the offline guide for **Fn+2** to highlight just **Fn** and **2** on the shared Air75 diagram. A result with several shortcuts lets you choose one at a time; keycap outlines and a text label identify the positions without sending a key or changing lighting. During connection, the cable follows the **chooser → reading → ready** states, not the physical moment a cable is inserted. The editor opens only after both keymaps have been read. Reduced motion uses static positions.
+
 ## Working with profiles
+
+For a plain **End → S**, select End, open **New key**, and choose S. If any modifiers are checked, press **S only**. To make **Command + S** on Mac, then select **⌘ Command**. **Download YAML profile** saves the draft on your computer; it never changes the keyboard.
 
 The web editor requires a connected target keyboard and WebHID in a secure context such as HTTPS or localhost. Reads start only after **Connect keyboard**. Each read sends a short feature request. For hardware-free development, run the tests or use an environment without WebHID.
 
-- Choose **English** or **Русский** in the header to switch the main editor labels in place, or switch inside the guide while it is open. The default follows the browser. The selection does not reload the page, change drafts or touch the keyboard. YAML and snapshot feedback, bracket choices and preset descriptions follow the selected language. Technical identifiers, effect names and some legacy diagnostic or editor labels remain in English.
-- **Air75 V1 Guide** is available before connecting a keyboard and in the connected editor. Search for a connection option or a built-in shortcut. The guide is bundled; only opening the [original NuPhy quick guide (PDF)](https://cdn.shopify.com/s/files/1/0268/7297/1373/files/NuPhy_Air75_Quick_Guide.pdf?v=1701332157) requires internet access. Its language follows the app selection.
+- Choose **English** or **Русский** in the shared header. Choose the theme there too. All dialogs inherit those preferences. An explicit choice is remembered on this browser when local storage is available; otherwise the initial language follows the browser (English fallback). The selection does not reload the page, change drafts or touch the keyboard. YAML and snapshot feedback, bracket choices and preset descriptions follow the selected language. Close the guide with ×, Escape or a click on the dimmed background. Focus returns to the opener. Lighting effect labels are translated; key legends, codes, filenames and technical report identifiers retain their original values. The inline tester can be closed without changing the draft.
+- **Air75 V1 Guide** is available before connecting a keyboard and in the connected editor. Browse all nine sections of the original Air75 V1 sheet and the indicator legend, or search in English or Russian. Factory reset is described with a warning, not an executable action. See the [coverage table and printed battery-chord ambiguity](docs/guide-air75-v1-coverage.md). The guide is bundled; only opening the [original NuPhy quick guide (PDF)](https://cdn.shopify.com/s/files/1/0268/7297/1373/files/NuPhy_Air75_Quick_Guide.pdf?v=1701332157) requires internet access. Its language follows the app selection.
 - In the connected editor, press **Tab** to reach the editable keycaps. The **arrow keys** move focus (Home/End jump to the ends of the row); **Enter** or **Space** selects a key, and **Tab** continues to the editor controls. Protected Fn and blank slots are skipped. This only edits a local profile.
 - On a normal or alternate assignment button, **Enter** opens the keycode picker and focuses the search. Type to filter, then **↓** to enter the results and **↑/↓** to move. **Enter** or **Space** on a result selects it; **Esc** cancels without changes. Focus returns to the same assignment row. An empty result list cannot change the draft.
+- The ⌨ button listens for one key while that assignment is active. **Esc** cancels. Opening another control or moving focus to another field cancels immediately; typing there does not edit the profile.
 - **Export snapshot** reads both modes again and checks the data in memory before requesting a download of `air75-v1.keymap.json`. It preserves all 256 words per mode, including unnamed slots. It excludes local edits, RGB and firmware.
 - **Check snapshot** checks the saved JSON, SHA-256 digest and reconstruction of both payloads locally without connecting or applying anything. A correctly framed stale or wrong-mode response can pass. The file cannot prove the keyboard’s state. Use HTTPS or localhost for Web Crypto. Keep the file unchanged. See the [format and evidence limits](docs/reports/task-04.md).
 - **Preview changes** compares a saved JSON snapshot and a YAML profile locally. Save the draft to YAML first. Nothing is applied, downloaded or sent to the keyboard.
@@ -33,24 +71,31 @@ The web editor requires a connected target keyboard and WebHID in a secure conte
   - **Replace** targets Windows, Mac or both. In the selected modes, omitted configurable keys return to the Air75 defaults and appear as **(default)** if changed. For example, omitting a remapped Caps Lock restores Caps Lock. The other mode, unnamed slots and Fn stay as in the snapshot.
   - Each selected mode needs an explicit YAML map (`keys` for Windows, `mackeys` for Mac). An empty map such as `keys: {}` previews resetting all configurable keys in that mode. Missing or null sections cannot trigger replacement. Choosing a new file returns to Merge.
 - **Read diagnostics** → **Run four reads** is an optional read-only comparison on the connected Air75 V1. It never runs automatically. **Copy report** copies only an anonymized order-and-equality summary, not the snapshot or raw reports. Select **Start with Mac** to reverse the four requests, or **Compare both orders in one run (8 reads)** for a shared comparison. Group labels are local to each report and do not prove the response mode or freshness. See [instructions](docs/reports/task-06.md#optional-read-diagnostics).
-- **Open** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. File errors show a short hint without quoting file contents or paths. **Save** starts a download of the local draft as `nuphy-legacy.yml`. It keeps an explicitly imported empty section but omits missing or null sections (unless you add an assignment). Removing the last assignment does not create an empty reset section. A draft with neither an assignment nor an explicitly empty section saves as `{}`.
-- In the editor, select a mode and key, then use **Remove remap** on the row you want to clear. If the key has two rows, its other layer is untouched. This removes the selected override from the local profile; it does not set a factory value. **Undo removal** on that same row restores it until the next draft edit, import, revert or disconnect. **Save** a fresh YAML file and compare it with a snapshot using **Merge**: the removed assignment disappears from that mode’s comparison and the slot keeps its snapshot value.
-- **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It retains the two-section export format, but it is a partial profile, not a restore file. **Revert** reloads the initial local device draft and discards imported empty-section choices.
+- **Check RGB report sizes** compares lengths in the old RGB code with metadata that WebHID already exposes for the selected keyboard. This action does not contact the keyboard or verify whether it accepts RGB reports. See [instructions](docs/reports/task-07.md#passive-webhid-report-size-check). This is not an RGB backup. The [offline colour-selection correction](docs/reports/task-07.md#offline-correction-colour-selection-and-the-send-error-are-separate) does not enable RGB writes. The internal RGB planner ignores old picker values for effects without a colour control, including Off. It does not apply effects or support the observed USB release 0x0124.
+- **Import YAML** loads a sparse or intentionally empty YAML profile into the editor. Legacy profiles may include `model` and `version`. The editor rejects embedded snapshots before changing the draft. File errors show a short hint without quoting file contents or paths. **Download YAML profile** starts a download of the local draft as `nuphy-legacy.yml`. It keeps an explicitly imported empty section but omits missing or null sections (unless you add an assignment). Removing the last assignment does not create an empty reset section. A draft with neither an assignment nor an explicitly empty section saves as `{}`.
+- In the editor, select a mode and key, then use **Remove remap** on the row you want to clear. If the key has two rows, its other layer is untouched. This removes the selected override from the local profile; it does not set a factory value. **Undo removal** on that same row restores it until the next draft edit, import, revert or disconnect. **Download YAML profile** a fresh YAML file and compare it with a snapshot using **Merge**: the removed assignment disappears from that mode’s comparison and the slot keeps its snapshot value.
+- **Export remaps** rereads the keyboard and exports named deviations from defaults in both modes. It retains the two-section export format, but it is a partial profile, not a restore file. **Undo all edits** reloads the initial local device draft and discards imported empty-section choices.
 - **Write** and lighting **Apply** are disabled. The physical side switch selects the active keymap independently of the editor.
 
 The app uses bundled assets and has no telemetry, accounts or mandatory online service.
+
+### Try the layout editor
+
+Choose **Windows**, select the physical **Caps** key and pick **Esc** in its assignment control (search by name or number, e.g. `0x29000000`). Select another physical key, choose **C**, then toggle **Ctrl**. Physical legends stay in place: **✎** marks a draft edit and **↳** a remap from the initial read. Keys with a second layer show two independent rows. Use **Remove remap** on Caps Lock to remove just that assignment; **Undo removal** brings it back. If it was remapped at the initial read, removing the override returns the *draft* to its base function, not to that read mapping.
+
+**Download YAML profile** saves only the draft. **Files** groups import, reread exports and offline checks. **Tools** holds presets, lighting, read diagnostics and the browser input field. Opening either menu performs no device reads. For a hardware-free walkthrough, use the audit’s isolated 09C test stand, not a regular browser with WebHID access.
 
 ### Opening older Air75 profiles
 
 Mac arrows now have separate entries in `mackeys`. The scissors default is Print Screen (`sysrq`) on Windows and ⌘⇧4 on Mac. An explicit Win+Shift+S remap stays intact. Older exports may have omitted Mac arrows. Missing values cannot be recovered from YAML.
 
-If **Open** finds an unmarked physical `lbracket` or `rbracket` in either mode, it leaves the draft unchanged until you choose how to read the file.
+If **Import YAML** finds an unmarked physical `lbracket` or `rbracket` in either mode, it leaves the draft unchanged until you choose how to read the file.
 
 - **Old Nupsi** preserves the physical positions used by the original Air75 exporter. For example, `keys: {rbracket: esc}` puts Escape on `[`.
 - **Literal IDs** uses `lbracket` for `[` and `rbracket` for `]`. The same example puts Escape on `]`.
 - **Cancel** if unsure or if the file mixes conventions. Review each section separately in a copy. The choice covers both modes. Output codes such as `capslock: rbracket` never change.
 
-Keep the original and **Save** a separate copy after reviewing both modes. New exports with bracket inputs include `air75BracketIds: literal`. Older readers may ignore that field and reverse the keys again. [Task 05](docs/reports/task-05.md) includes offline migration instructions and validation limits.
+Keep the original and **Download YAML profile** a separate copy after reviewing both modes. New exports with bracket inputs include `air75BracketIds: literal`. Older readers may ignore that field and reverse the keys again. [Task 05](docs/reports/task-05.md) includes offline migration instructions and validation limits.
 
 ## Development
 
@@ -61,9 +106,10 @@ pnpm install --frozen-lockfile
 pnpm test
 pnpm lint
 pnpm build
+python3 -m http.server 4173 --bind 127.0.0.1 --directory packages/web/dist
 ```
 
-`pnpm lint` includes `pnpm typecheck`, which compiles the core and checks web TypeScript. The inherited JavaScript UI is outside the TypeScript check. The production site is in `packages/web/dist/`. After building, run `pnpm --filter @nuphy-legacy/web dev` for local development. No hosting provider is required.
+`pnpm lint` includes `pnpm typecheck`, which compiles the core and checks web TypeScript. The inherited JavaScript UI is outside the TypeScript check. The production site is in `packages/web/dist/`. Open [the local configurator](http://127.0.0.1:4173/). For a packaged handoff with matching source and notices, or for an optional public base URL, see [Local preview](docs/LOCAL_PREVIEW.md). No hosting provider is required.
 
 ## Project references
 
@@ -74,3 +120,15 @@ pnpm build
 Derived from [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors, based on [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors. The inherited sources retain their original copyright notices. NuPhy® is a trademark of NuPhy Studio.
 
 Modified for NuPhy Legacy on 2026-12-16. Changes include project identity, documentation, removal of analytics, read-only application safeguards, offline snapshot verification, Air75 layout corrections and profile migration. Distributed under [GPL-3.0-or-later](LICENSE), without warranty.
+
+Task 10 adds locally generated reference pages and updates the documentation (2026-12-19). No public deployment is implied.
+
+Task 12B1 (2026-12-19) adds an internal, tested planner for a synthetic Mac End rehearsal. It is not exported or used by the site. The separate local simulator is distributed with its audit; the public configurator remains read-only.
+
+### Private beta 13F2 · December 20, 2026
+
+Air75 V1 feature reports 5 and 6 may occupy separate matching top-level collections of one selected device. The private build checks uniqueness, ownership and size for each report, with a fresh descriptor tree per validation. Rejection shows a local summary of report sizes without key data. Verified on a simulated device only. The standard build remains read-only.
+
+### Private beta 13F3 · December 20, 2026
+
+Backup instructions now use three numbered steps in English and Russian. The owner reported End → S → End on one Air75 V1 with 13F2. The private device code remains unchanged. 13F3 checks used a simulated device.

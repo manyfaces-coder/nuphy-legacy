@@ -1,0 +1,9 @@
+# Air75 V1 · 14F timing experiment
+
+**Later owner observation.** The owner tested 14F. A reported 302 ms interval and matching keymaps accompanied a flash and return to a similar purple. See [14F3](task-14f3.md). The original implementation notes follow.
+
+The first Static #FF5140 attempt reported by the owner in version 14 reached the configuration phase and ended with NotAllowedError. The LED color did not visibly change. The first three send promises resolved. The old implementation could also surface a cleanup exception under the last active phase. No successful final keymap comparison was reported. The [WebHID description](https://developer.mozilla.org/en-US/docs/Web/API/HIDDevice/sendFeatureReport) identifies NotAllowedError as a general send failure. The label does not identify a permission setting, firmware state or OS cause.
+
+The [historical notes](../../VALIDATION.md) discuss stalls for keymap writes on another setup. That is a reason to test spacing, not a measurement for RGB. The four captured report payloads and order, preflight, final comparison, lock and deadline remain unchanged. Delays now target 30, 30, 300 and 150 ms. The third interval starts after the color send resolves. The guard runs on wake before any effect send. A new diagnostic reports the measured browser interval in ms for attempts reaching report four. A send exception survives a subsequent close error. No raw data or unrestricted error text is logged by the app.
+
+The isolated VM test rejects the fourth report if it arrives within an artificial 150 ms window after the color transfer. Version 14 reproduced the visible error, 14F completed that synthetic case. A deliberately longer busy interval, unconditional refusal and disconnect still stop the sequence. Timing alone may have no effect on the real issue. No automatic retries, speculative new commands, RGB readback or firmware changes. No keyboard or browser access by the agent.

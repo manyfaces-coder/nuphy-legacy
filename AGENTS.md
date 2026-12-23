@@ -18,10 +18,16 @@ These instructions apply throughout this repository. Read [the roadmap](docs/ROA
 
 ## Hardware safety
 
-- Default to hardware-free work. Never enumerate, open, read or send reports to physical devices without explicit authorization for that operation. Keep startup and offline snapshot checks free of device reads, even with a prior grant. Use mocks or a browser with HID unavailable.
-- Keep configuration writes disabled in the UI, bridge and transport. A read requires a short feature request. Allow only reviewed requests for the selected model. Never bypass the gate with a flag, console snippet, hidden shortcut or direct call to core or HID.
-- No firmware flashing or factory resets. Do not retry uncertain writes or experiment with RGB packets. Stop on a disconnect, unexpected response or readback mismatch.
-- Re-enabling writes is a separate review. Require validated complete snapshots, offline recovery tests, serialized operations, an explicit diff, consent and per-mode readback. RGB requires separate evidence and a recovery plan.
+### Task 13 owner decision (2026-12-19)
+
+The owner authorizes development of a **private, local Air75 V1 wired USB beta** with explicit keymap Apply and Restore actions. This narrow exception supersedes the earlier blanket development lock for that build. It does not change any historical test finding or certify a physical recovery path. Keep the default build and public distribution read-only at UI, bridge and transport levels. Record this distinction in the hardware policy and both READMEs when implementing the beta.
+
+- Agents use only isolated fakes and synthetic fixtures. No real device enumeration, permissions, reads, writes or testing by agents. Only the owner can choose to test the reviewed beta manually. No device access at startup, while viewing the guide, or during offline file checks.
+- Use a separate private build entry point and reviewed UI → bridge → transport path. Never unlock an ordinary build through a runtime toggle, URL, shortcut, storage, developer console, generic report sender or direct HID workaround. Only allow validated Air75 V1 keymap operations for one selected wired device. Refuse ambiguous selection and stale sessions.
+- Require a full verified two-map snapshot, a downloaded backup reselected and checked against the actual baseline, an exact diff and separate, explicit owner confirmation for each Apply or Restore. No implicit writes on connect, edit, import, reload or reconnect. Freeze the reviewed operation and invalidate it on any relevant change. Serialize the transaction and recheck both maps immediately before sending.
+- Preserve every untouched raw word, including unnamed slots and protected Fn. Never reconstruct a whole map from sparse YAML. Write only the reviewed mode, validate the complete map readback and compare both full maps afterwards. Report only what was observed. A successful send or matching bytes do not prove freshness, mode identity, persistence or physical recovery.
+- Before a send, abort on invalid input, conflict, cancellation, unexpected response or disconnect. After a possible send, any failure or mismatch leaves the outcome uncertain. Stop, preserve the original backup and block further mutations in that workflow. No automatic retry, rollback, resume or stale consent. Normal Restore requires a verified prior change, a matching current state and fresh confirmation. It returns the actual original assignments.
+- No RGB writes, firmware operations, factory resets, wireless writes, other devices, public unlocking, commits, pushes or publication in Task 13. The owner has not authorized contacting third parties.
 
 ## Workflow and tests
 
@@ -36,3 +42,7 @@ These instructions apply throughout this repository. Read [the roadmap](docs/ROA
 - Use stable language-neutral IDs for keys, presets, effects and guide entries. Keep profile keys and protocol bytes independent of display language. Maintain English and Russian together, including errors, accessible labels and search terms. Switching languages must preserve edits, focus, location and device state.
 - Keep guide content available offline with no permission prompt. Use original explanations and artwork, cite sources and track applicability per model, mode and firmware. Keep published language URLs stable.
 - Preserve GPL-3.0-or-later, `LICENSE`, copyright and warranty notices. Credit Antoine Pelletier and Nupsi, Mohamed Gaber and Nudelta, and other contributors. Record modification dates and retain third-party notices. Identify NuPhy Legacy as unofficial and unaffiliated with NuPhy Studio. Provide matching source and build instructions with distributed bundles.
+
+## Task 14 · 2026-12-20
+
+The owner authorizes a narrowly scoped addition to the private local wired Air75 V1 build. Allow Static and Reaction lighting only, each after separate on-screen confirmation of effect and color. This supersedes the earlier RGB development ban only for this flow. Use the same device admission and reservation as keymaps, keep keymap restoration available, and stop after any uncertain transfer. Never infer LED state from a successful transport call. A keymap snapshot cannot recover lighting. Keep the ordinary build read-only. No automatic sends, retries, other effects, firmware operations, publication or physical access by agents. Only the owner performs any physical test.
