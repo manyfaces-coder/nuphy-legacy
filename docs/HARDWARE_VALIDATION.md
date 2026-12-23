@@ -2,6 +2,16 @@
 
 **One owner-reported Air75 V1 read-only check.** Development through [Task 05](reports/task-05.md) used simulated devices and existing fixtures. On December 16, 2026, the owner reported that revision `e2a8abc` connected over wired USB, downloaded a JSON snapshot and passed the app's offline check. Test procedure: macOS, local web app in Chrome; exact OS, browser and firmware versions not recorded. No hardware writing, verification of the two modes' identities, or restoration was tested. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
 
+## Task 14F14D
+
+**Independent review.** `AUDIT-14F14D.md` recorded **CONDITIONAL PASS**. The Low finding on legacy receipt display remains open.
+
+**Owner acceptance · Stage 2.** The owner accepted the 14F private Static color workflow on the tested Air75 V1. The owner observed the transition from `#FF8000` through temporary red to `#0080FF`. The operation planned, dispatched and verified exactly three settings writes. All four layout comparisons across Windows and Mac matched. The connection closed successfully.
+
+The receipt survived closing the modal, switching tabs, reloading the page and restarting the browser completely. The owner recovered it without reconnecting the keyboard. Both JSON exports were identical. A saved receipt describes a past operation and cannot establish current device state.
+
+This evidence covers only the owner's keyboard and tested environment. Programmatic brightness control and other lighting effects remain outside the accepted scope. The public preview remains read-only. The entries below record earlier builds and the restrictions in effect at each review.
+
 ## Task 14F14C
 
 2026-12-23. Independent review rejected 14F14B. A slow synchronous receipt checkpoint could outlast the six-second deadline before dispatch, and storage errors allowed sends without a durable record. For 14F14C each private settings operation requires a verified initial record and checkpoint readbacks. The final guard runs after the intent checkpoint and checks elapsed time again after device validation. Only actual dispatch attempts count. A stored armed step without a later checkpoint leaves that send unknown. A failed checkpoint stops the sequence. Keep the available JSON and original backup. No retry or continuation.
