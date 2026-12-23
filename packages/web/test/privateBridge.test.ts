@@ -1707,3 +1707,60 @@ it("14F14D M1-C preserves the entire RU export after final storage loss and rest
     );
     expect(cold).toEqual(live);
 });
+
+it("15A prepares #FFDD97 afresh after cancellation and verifies only the confirmed attempt", async () => {
+    const { b, writes, palette, queries, d } = await staticSetup(1);
+    storageFixture();
+    const { lastReceipt } = await import("../src/privateReceipt.js");
+    palette.set([255, 128, 0], 200);
+    const prepare = async () => {
+        expect(await b.readStatic()).toMatchObject({ status: "matched" });
+        const choice = b.prepareStatic("apply", "#FFDD97");
+        await b.saveLocalPalette(choice);
+        expect(d.opened).toBe(false);
+        expect(writes).toEqual([]);
+        expect(lastReceipt().error).toBe("missing");
+        return choice;
+    };
+    const cancelled = await prepare();
+    b.discardRgbReview();
+    palette[999] = 201;
+    const current = await prepare();
+    expect(queries).toEqual([131, 136, 131, 136]);
+    expect(b.paletteBackups()).toHaveLength(2);
+    expect((await b.confirmStatic(cancelled)).status).toBe("not-attempted");
+    expect(await b.confirmStatic(current)).toEqual({
+        status: "matched",
+        live: { index: 1, stored: "#FFDD97" },
+    });
+    expect(writes.map((w) => w[1])).toEqual([3, 8, 3]);
+    expect([...writes[1]!.slice(200, 203)]).toEqual([255, 221, 151]);
+    expect(writes[1]![999]).toBe(201);
+    expect(lastReceipt().receipt).toMatchObject({
+        requested: "#FFDD97",
+        planned: 3,
+        dispatched: 3,
+        verified: 3,
+        layouts: Array(4).fill("matched"),
+        closure: "closed",
+        outcome: "matched",
+    });
+});
+
+it("15A distinguishes an uncertain preflight from lost receipt acknowledgment in both languages", async () => {
+    vi.stubGlobal("document", { querySelector() {} });
+    const { uncertainMessage } = await import("../src/privateRgbReview.js");
+    const plan = { steps: [{ kind: "select" }] };
+    const preflight = uncertainMessage(
+        { stage: "profile-before", dispatched: 0, verified: 0 },
+        plan,
+    );
+    const persistence = uncertainMessage(
+        { stage: "receipt", dispatched: 1, verified: 1 },
+        plan,
+    );
+    expect(preflight[0]).toContain("No settings write");
+    expect(preflight[1]).toContain("Записи настроек не было");
+    expect(persistence[0]).toContain("Receipt storage unconfirmed");
+    expect(persistence[1]).toContain("Сохранение отчёта не подтверждено");
+});

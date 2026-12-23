@@ -2,6 +2,14 @@
 
 **One owner-reported Air75 V1 read-only check.** Development through [Task 05](reports/task-05.md) used simulated devices and existing fixtures. On December 16, 2026, the owner reported that revision `e2a8abc` connected over wired USB, downloaded a JSON snapshot and passed the app's offline check. Test procedure: macOS, local web app in Chrome; exact OS, browser and firmware versions not recorded. No hardware writing, verification of the two modes' identities, or restoration was tested. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
 
+## Task 15A
+
+2026-12-24 · Private UI only, based on checkpoint-14f14d. Offline emulator with a synthetic wired Air75 V1 and Mac-switch attestation. Firmware unknown. No device access or physical approval. Public remains read-only.
+
+Apply color now initiates the existing separate read after explicit setup attestation. The UI never adopts a receipt, preview or earlier read as its baseline. Each replacement requires a newly verified original palette. Browser saving requires explicit consent within the open RGB dialog or a deliberate one-time save. The manual file path still compares all 1,032 bytes. Cancelling can leave a verified backup. It cannot authorize a send.
+
+The single trusted confirmation covers the visible steady-color and unchanged setup statement, the fixed Static sequence and its risks. It replaces the separate approval checkbox plus button. The bridge retains single-use plans, receipt checkpoints and final acknowledgment. Origin reservation, identity, full preflight, 300 ms settling, layout and RGB checks and the six-second protective deadline are unchanged. Interruptions invalidate preparation. Stop on any discrepancy, partial result or uncertainty. Never retry, resume or roll back. History covers the last recorded attempt on this origin and browser profile. Only a new read can observe device bytes again. No optical or durability claim.
+
 ## Task 14F14D
 
 **Independent review.** `AUDIT-14F14D.md` recorded **CONDITIONAL PASS**. The Low finding on legacy receipt display remains open.

@@ -48,7 +48,7 @@ export function receiptView() {
             if (error !== "missing") receipt.open = true;
         }
         if (!r) return;
-        receipt.open = true;
+        if (r.outcome !== "matched") receipt.open = true;
         const counts = [r.planned, r.dispatched, r.verified].join(" / ");
         const heading = r.timestamp + " · " + r.requested + " · ";
         const status = messages[r.outcome];

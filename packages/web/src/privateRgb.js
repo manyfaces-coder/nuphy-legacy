@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Task 14F14C · 2026-12-23. Private entry only. The visual preview never uses keyboard events.
+// Task 15A · 2026-12-24. Private entry only. The visual preview never uses keyboard events.
 import { createAir75LandingView } from "./air75LandingView.js";
 import { localizedText } from "./uiLanguage.js";
 import * as bridge from "./privateBridge.ts";
@@ -46,7 +46,8 @@ export function openRgb(modal, opener, onStop) {
         running = false,
         closed = false,
         onLost;
-    let dirty = false;
+    let admitted = false,
+        autoConsent = false;
     let live = null,
         verified = false,
         url = null,
@@ -85,7 +86,7 @@ export function openRgb(modal, opener, onStop) {
             pick.id = "rgb-color";
             const hex = document.createElement("input");
             hex.id = "rgb-hex";
-            hex.maxLength = 7;
+            hex.setAttribute("aria-describedby", "rgb-status");
             hex.autocomplete = "off";
             hex.spellcheck = false;
             hex.value = rgbMemory.color;
@@ -102,7 +103,11 @@ export function openRgb(modal, opener, onStop) {
             const summary = rgbText("strong", "", "");
             summary.id = "rgb-summary";
             const warning = rgbText("p", "", "");
+            const assent = rgbText("p", "", "");
+            assent.id = "rgb-assent";
+            warning.id = "rgb-risk";
             const order = row("rgb-order");
+            order.id = "rgb-steps";
             const diffs = row("rgb-diffs");
             const { receipt, refresh } = receiptView();
             window.addEventListener(
@@ -125,15 +130,17 @@ export function openRgb(modal, opener, onStop) {
                 bridge.rgbAvailable() &&
                 rgbMemory.effect === 1;
             const panel = row("rgb-live");
-            const about = rgbText(
-                "strong",
-                "Experimental Static · Presets 1 and 2",
-                "Постоянный свет · Эксперимент с цветами №1 и №2",
-            );
+            const more = document.createElement("details");
+            more.className = "rgb-details";
+            more.id = "rgb-options";
             const checkbox = (id, en, ru) => {
                 const box = document.createElement("input");
                 box.id = id;
                 box.type = "checkbox";
+                // A scripted click can otherwise produce a trusted change event.
+                box.onclick = (event) => {
+                    if (!event.isTrusted) event.preventDefault();
+                };
                 const wrap = row("rgb-tick");
                 const label = rgbText("label", en, ru);
                 label.htmlFor = id;
@@ -145,7 +152,26 @@ export function openRgb(modal, opener, onStop) {
                 "One wired Air75 V1, Mac switch, steady single color. Other clients closed. Reading uses SET and can affect the keyboard.",
                 "Одна Air75 V1 по USB, переключатель Mac, один постоянный цвет. Другие программы закрыты. Запросы SET при чтении могут повлиять на клавиатуру.",
             );
-            const accepted = checkbox("rgb-accept", "", "");
+            const auto = checkbox(
+                "rgb-auto",
+                "Automatically save and verify palette backups in this browser while RGB is open. Anyone using this profile can read them. Clearing site data deletes them.",
+                "Пока открыто окно RGB, автоматически сохранять и проверять копии палитры в браузере. Они доступны всем пользователям профиля и исчезнут при очистке данных сайта.",
+            );
+            const eligible = () =>
+                admitted &&
+                ready.box.checked &&
+                available() &&
+                document.visibilityState === "visible";
+            const matchesDraft = (color) =>
+                valid() &&
+                hex.value.toUpperCase() === color &&
+                pick.value.toUpperCase() === color;
+
+            const setup = document.createElement("details");
+            setup.className = "rgb-details rgb-setup";
+            setup.open = true;
+            const setupLabel = rgbText("summary", "", "");
+            setup.append(setupLabel, ready.wrap, auto.wrap);
             const manager = document.createElement("details");
             manager.className = "rgb-details";
             manager.id = "rgb-backups";
@@ -219,8 +245,8 @@ export function openRgb(modal, opener, onStop) {
                 if (solid)
                     update(
                         preview,
-                        "Preview · Steady backlight",
-                        "Предпросмотр · Постоянный свет",
+                        "Draft preview · Static",
+                        "Черновик · Постоянный свет",
                     );
                 else
                     update(
@@ -230,17 +256,28 @@ export function openRgb(modal, opener, onStop) {
                     );
                 for (const field of editing) field.disabled = running;
                 const connected = available() && !running;
-                panel.hidden = !solid;
-                read.disabled = !connected || !ready.box.checked || !!plan;
-                ready.box.disabled = running || !connected;
+                panel.hidden = !solid || !!plan || running || !connected;
+                if (admitted && autoConsent)
+                    update(
+                        setupLabel,
+                        "USB setup · Automatic backups on",
+                        "Условия USB · Автокопии включены",
+                    );
+                else
+                    update(
+                        setupLabel,
+                        "USB setup and backup options",
+                        "Подключение по USB и резервные копии",
+                    );
+                ready.box.disabled = auto.box.disabled = !connected || !!plan;
                 seen.disabled = running;
-                actions.hidden = !live || !!plan || running || live.index > 1;
-                facts.hidden = seenRow.hidden = !live;
+                facts.hidden = seenRow.hidden = !live || !solid || running;
+                more.hidden = !solid || !!plan || running || !connected;
                 if (live) {
                     update(
                         stored,
-                        "Stored #2 · " + live.stored,
-                        "Сохранённый цвет №2 · " + live.stored,
+                        "Last read · Preset 2 · " + live.stored,
+                        "Последнее чтение · Цвет №2 · " + live.stored,
                     );
                     const pos =
                         live.index === 7
@@ -251,36 +288,22 @@ export function openRgb(modal, opener, onStop) {
                               ];
                     update(
                         selected,
-                        "Selected · " + pos[0],
-                        "Выбрано · " + pos[1],
+                        "Last read · " + pos[0],
+                        "Последнее чтение · " + pos[1],
                     );
                 }
-                const blocked =
-                    !connected ||
-                    !ready.box.checked ||
-                    !live ||
-                    live.index > 1 ||
-                    !!plan;
-                red.hidden = live?.index !== 1;
-                red.disabled = blocked || red.hidden;
-                apply.disabled =
-                    blocked ||
-                    !valid() ||
-                    (live.index === 1 && live.stored === rgbMemory.color);
+                const blocked = !eligible() || running || !!plan;
+                red.disabled = blocked;
+                apply.disabled = blocked || !valid();
                 manager.hidden = running || !!plan || !!lastRgbWarning;
-                accepted.box.disabled = !verified;
-                done.disabled = running;
-                check.hidden = !plan;
-                backup.hidden = !plan?.replace;
+                done.hidden = running || !!plan;
+                check.hidden = !plan || running;
+                backup.hidden = !plan?.replace || verified;
                 localBackup.disabled = verified || download.disabled;
                 receipt.hidden = !!plan || running;
-                confirm.disabled =
-                    !connected ||
-                    !plan ||
-                    !verified ||
-                    !accepted.box.checked ||
-                    !ready.box.checked;
+                confirm.disabled = !eligible() || running || !plan || !verified;
                 cancel.disabled = running;
+                buttons.hidden = !!plan && !running;
                 halt.hidden = !running;
                 hex.setAttribute("aria-invalid", String(!valid()));
             };
@@ -310,15 +333,15 @@ export function openRgb(modal, opener, onStop) {
                         "Enter HEX like #0080FF.",
                         "Введи HEX в формате #0080FF.",
                     );
-                else if (live?.index === 1 && live.stored === rgbMemory.color)
+                else if (!admitted)
                     message(
-                        "Preset 2 already matches the draft. Nothing to apply.",
-                        "Уже выбран цвет №2 из черновика. Изменений нет.",
+                        "Check the USB setup above to enable Apply color.",
+                        "Подтверди условия подключения выше, чтобы применить цвет.",
                     );
                 else
                     message(
-                        "The diagram shows the draft. Only you can check the light.",
-                        "На схеме показан черновик. Видимый цвет проверь самостоятельно.",
+                        "You’ll review the change before writing. A new confirmation replaces the last receipt.",
+                        "Перед записью можно проверить изменения. Новое подтверждение заменит последний отчёт.",
                     );
             };
             const discard = () => {
@@ -326,12 +349,14 @@ export function openRgb(modal, opener, onStop) {
                 plan = null;
                 verified = false;
                 manager.open = false;
-                accepted.box.checked = false;
+                more.open = false;
                 releaseFile();
                 file.value = "";
                 file.disabled = true;
             };
             const stop = (reason) => {
+                running = false;
+                live = null;
                 bridge.stopStatic();
                 discard();
                 lastRgbWarning ??= reason;
@@ -339,13 +364,14 @@ export function openRgb(modal, opener, onStop) {
                 if (!closed) {
                     sync();
                     availability();
+                    done.focus({ preventScroll: true });
                     feedback.scrollIntoView?.({ block: "nearest" });
                 }
             };
             const change = (effect, color, keepText = false) => {
                 if (closed) return;
                 if (running) return interrupt();
-                if (keepText || color !== rgbMemory.color) dirty = true;
+                if (plan) live = null;
                 discard();
                 if (!keepText) hex.value = color.toUpperCase();
                 rgbMemory = {
@@ -396,116 +422,136 @@ export function openRgb(modal, opener, onStop) {
             });
             pick.oninput = () => change(rgbMemory.effect, pick.value);
             hex.oninput = () => change(rgbMemory.effect, hex.value, true);
-            const perform = async (choice) => {
+            // No operation may inherit an earlier read, even after Cancel or a no-op.
+            const busy = (en, ru) => {
                 running = true;
-                plan = null;
-                releaseFile();
+                sync();
+                message(en, ru, "progress");
+                halt.focus({ preventScroll: true });
+                halt.scrollIntoView({ block: "nearest" });
+            };
+            const stopped = (en, ru) => stop(stopMessage(en, ru));
+            const stale = () =>
+                stopped(
+                    "Preparation expired. No settings write.",
+                    "Данные устарели. Записи настроек не было.",
+                );
+            const fileError = () =>
+                stopped(
+                    "Palette copy not verified. No settings write.",
+                    "Копия палитры не подтверждена. Записи настроек не было.",
+                );
+            const showReview = () => {
+                running = false;
                 sync();
                 message(
-                    "Checking the keyboard. Keep USB connected.",
-                    "Проверка клавиатуры. Не отключай USB.",
+                    ...(!verified
+                        ? [
+                              "Save and verify the original palette to continue.",
+                              "Чтобы продолжить, сохрани и проверь исходную палитру.",
+                          ]
+                        : plan.replace
+                          ? [
+                                "Original palette backed up and verified.",
+                                "Копия исходной палитры проверена.",
+                            ]
+                          : [
+                                "Palette unchanged. No backup required.",
+                                "Палитра не изменится. Копия не требуется.",
+                            ]),
                 );
-                halt.scrollIntoView?.({ block: "nearest" });
-                const result = await (choice
-                    ? bridge.confirmStatic(choice)
-                    : bridge.readStatic());
-                refresh();
-                running = false;
-                discard();
-                live = null;
-                if (result.status === "uncertain")
-                    return stop(uncertainMessage(result, choice));
-                if (result.status !== "matched")
-                    return stop(
-                        result.stage.startsWith("receipt")
-                            ? stopMessage(
-                                  "Receipt check failed. No settings write. Export the available history.",
-                                  "Не удалось проверить отчёт. Записи настроек не было. Экспортируй доступную историю.",
-                              )
-                            : result.stage === "backup"
-                              ? stopMessage(
-                                    "Backup changed. No settings write.",
-                                    "Копия изменилась. Записи настроек не было.",
-                                )
-                              : stopMessage(
-                                    "Stopped before the first settings write.",
-                                    "Остановлено до первой записи настроек.",
-                                ),
-                    );
-                if (!sameSession())
-                    return stop(
-                        stopMessage("Session changed.", "Сеанс изменился."),
-                    );
-                live = result.live;
-                if (live.index > 1)
-                    return stop(
-                        stopMessage(
-                            "Unsupported position.",
-                            "Эта позиция не поддерживается.",
-                        ),
-                    );
-                seen.value = "";
-                if (!choice && !dirty) {
-                    change(1, live.stored);
-                    dirty = false;
-                } else availability();
-                if (choice) {
-                    message(
-                        "Data verified. Check the LEDs.",
-                        "Данные проверены. Проверь подсветку.",
-                        "sent",
-                    );
-                }
-                sync();
-                feedback.scrollIntoView?.({ block: "nearest" });
+                cancel.focus({ preventScroll: true });
+                check.scrollIntoView({ block: "nearest" });
             };
-            const read = rgbButton(
-                "rgb-read",
-                "Read RGB",
-                "Считать RGB",
-                (e) => {
-                    if (
-                        e instanceof MouseEvent &&
-                        e.isTrusted &&
-                        !read.disabled &&
-                        available() &&
-                        !running &&
-                        !plan &&
-                        ready.box.checked
-                    )
-                        void perform(null);
-                },
-            );
-            const review = (event, action) => {
+            const verifyCopy = async (choice, fileToCheck) => {
+                busy(
+                    "Checking the palette backup…",
+                    "Проверяем копию палитры…",
+                );
+                try {
+                    if (fileToCheck)
+                        await bridge.checkPaletteCopy(choice, fileToCheck);
+                    else await bridge.saveLocalPalette(choice);
+                } catch {
+                    return fileError();
+                }
+                if (
+                    choice !== plan ||
+                    !eligible() ||
+                    !matchesDraft(choice.draft)
+                )
+                    return stale();
+                verified = true;
+                download.disabled = file.disabled = true;
+                releaseFile();
+                showReview();
+            };
+            const prepare = async (event, action) => {
+                const color = rgbMemory.color;
                 if (
                     !(event instanceof MouseEvent) ||
                     !event.isTrusted ||
-                    !available() ||
-                    !live ||
+                    !eligible() ||
                     plan ||
                     running ||
-                    !ready.box.checked
+                    (action === "red"
+                        ? red.disabled
+                        : apply.disabled || !matchesDraft(color))
                 )
                     return;
+                const automatic = autoConsent && auto.box.checked;
+                live = null;
+                seen.value = "";
+                manager.open = more.open = false;
+                busy(
+                    "Reading RGB and checking both layouts… Keep USB connected.",
+                    "Читаем RGB и проверяем обе раскладки… Не отключай USB.",
+                );
+                let result;
+                try {
+                    result = await bridge.readStatic();
+                } catch {
+                    return stopped(
+                        "Read interrupted. Device state unknown. No settings write.",
+                        "Чтение прервано. Состояние неизвестно. Записи настроек не было.",
+                    );
+                }
+                if (result.status !== "matched")
+                    return stopped(
+                        "Could not verify the keyboard. Device state unknown. No settings write.",
+                        "Не удалось проверить клавиатуру. Состояние неизвестно. Записи настроек не было.",
+                    );
+                if (!eligible() || (action === "apply" && !matchesDraft(color)))
+                    return stale();
+                live = result.live;
+                if (live.index > 1)
+                    return stopped(
+                        "Unsupported position. No settings write.",
+                        "Позиция не поддерживается. Записи настроек не было.",
+                    );
                 if (
                     action === "red"
-                        ? red.disabled
-                        : apply.disabled ||
-                          !valid() ||
-                          hex.value.toUpperCase() !== rgbMemory.color ||
-                          pick.value.toUpperCase() !== rgbMemory.color
-                )
-                    return;
-                try {
-                    plan = bridge.prepareStatic(action, rgbMemory.color);
-                } catch {
-                    live = null;
-                    return stop(
-                        stopMessage(
-                            "Plan unavailable. No settings write.",
-                            "План недоступен. Записи настроек не было.",
-                        ),
+                        ? live.index === 0
+                        : live.index === 1 && live.stored === color
+                ) {
+                    bridge.discardRgbReview();
+                    running = false;
+                    sync();
+                    message(
+                        "Last read already matches " +
+                            (action === "red" ? "#FF0000" : color) +
+                            ". No settings write.",
+                        "При чтении уже выбран цвет " +
+                            (action === "red" ? "#FF0000" : color) +
+                            ". Запись не нужна.",
                     );
+                    apply.focus();
+                    return;
+                }
+                try {
+                    plan = bridge.prepareStatic(action, color);
+                } catch {
+                    return stale();
                 }
                 verified = !plan.replace;
                 download.disabled = false;
@@ -513,70 +559,56 @@ export function openRgb(modal, opener, onStop) {
                 reviewStatic(plan, live, summary, order, warning);
                 diffs.replaceChildren(staticDetails(plan));
                 update(
-                    accepted.label,
+                    assent,
                     (live.index === 0
                         ? "I see steady red. "
                         : "I see a steady single color. ") +
-                        "Mac switch and conditions unchanged. I approve the listed steps and accept the risk.",
+                        "The Mac switch and setup are unchanged. I approve these steps and accept the risks.",
                     (live.index === 0
                         ? "Вижу постоянный красный. "
                         : "Вижу один постоянный цвет. ") +
-                        "Режим Mac и условия не изменились. Подтверждаю указанные шаги и принимаю риск.",
+                        "Режим Mac и условия не изменились. Подтверждаю эти шаги и принимаю риск.",
                 );
-                message(
-                    "Review the steps before confirming.",
-                    "Проверь шаги перед подтверждением.",
-                );
-                sync();
-                cancel.focus();
-                check.scrollIntoView?.({ block: "nearest" });
+                if (plan.replace && automatic) return verifyCopy(plan);
+                showReview();
             };
-            const apply = rgbButton("rgb-apply", "Apply…", "Применить…", (e) =>
-                review(e, "apply"),
+            const apply = rgbButton(
+                "rgb-apply",
+                "Apply color",
+                "Применить цвет",
+                (e) => prepare(e, "apply"),
             );
             const red = rgbButton(
                 "rgb-red",
                 "Select original red…",
                 "Выбрать исходный красный…",
-                (e) => review(e, "red"),
+                (e) => prepare(e, "red"),
             );
             const cancel = rgbButton("rgb-cancel", "Cancel", "Отмена", () => {
                 if (running) return;
                 discard();
+                live = null;
                 sync();
-                availability();
-                read.focus();
-            });
-            const fileError = () =>
-                stop(
-                    stopMessage(
-                        "Palette copy not verified. No settings write.",
-                        "Копия палитры не подтверждена. Записи настроек не было.",
-                    ),
+                message(
+                    "Cancelled. No settings write.",
+                    "Отменено. Записи настроек не было.",
                 );
-            const backedUp = () => {
-                verified = true;
-                download.disabled = true;
-                file.hidden = fileLabel.hidden = true;
-                releaseFile();
-                sync();
-                message("Palette copy verified.", "Копия палитры проверена.");
-            };
+                apply.focus();
+            });
             const localBackup = rgbButton(
                 "rgb-local",
                 "Save and verify in this browser",
                 "Сохранить и проверить в браузере",
-                async (e) => {
-                    if (!e.isTrusted || localBackup.disabled || !plan?.replace)
+                (e) => {
+                    if (
+                        !e.isTrusted ||
+                        running ||
+                        localBackup.disabled ||
+                        !plan?.replace ||
+                        !eligible()
+                    )
                         return;
-                    const choice = plan;
-                    localBackup.disabled = download.disabled = true;
-                    try {
-                        await bridge.saveLocalPalette(choice);
-                        if (choice === plan && sameSession()) backedUp();
-                    } catch {
-                        if (choice === plan) fileError();
-                    }
+                    return verifyCopy(plan);
                 },
             );
             const download = rgbButton(
@@ -611,60 +643,112 @@ export function openRgb(modal, opener, onStop) {
             };
             file.onchange = async (e) => {
                 if (!e.isTrusted || file.disabled || !plan?.replace) return;
-                const choice = plan;
                 file.disabled = true;
+                if (file.files.length !== 1 || !eligible()) return fileError();
+                return verifyCopy(plan, file.files[0]);
+            };
+            const execute = async (choice) => {
+                // Consume the visible review before any await. The bridge consumes
+                // the same capability and revalidates it inside its reservation.
+                plan = null;
+                live = null;
+                busy(
+                    "Applying and verifying " +
+                        choice.draft +
+                        "… Keep USB connected.",
+                    "Записываем и проверяем " +
+                        choice.draft +
+                        "… Не отключай USB.",
+                );
+                let result;
                 try {
-                    if (file.files.length !== 1) return fileError();
-                    await bridge.checkPaletteCopy(choice, file.files[0]);
-                    if (choice !== plan || !sameSession()) return;
-                    backedUp();
+                    result = await bridge.confirmStatic(choice);
                 } catch {
-                    if (choice === plan) fileError();
+                    return stopped(
+                        "Outcome uncertain. Check the saved receipt.",
+                        "Результат неизвестен. Проверь сохранённый отчёт.",
+                    );
                 }
+                refresh();
+                running = false;
+                discard();
+                if (result.status === "uncertain")
+                    return stop(uncertainMessage(result, choice));
+                if (result.status !== "matched") {
+                    if (result.stage.startsWith("receipt"))
+                        return stopped(
+                            "Receipt check failed. No settings write. Export the available history.",
+                            "Не удалось проверить отчёт. Записи настроек не было. Экспортируй доступную историю.",
+                        );
+                    if (result.stage === "backup")
+                        return stopped(
+                            "Backup changed. No settings write.",
+                            "Копия изменилась. Записи настроек не было.",
+                        );
+                    return stopped(
+                        "Stopped before the first settings write.",
+                        "Остановлено до первой записи настроек.",
+                    );
+                }
+                if (!sameSession())
+                    return stopped("Session changed.", "Сеанс изменился.");
+                live = result.live;
+                sync();
+                message(
+                    "Readback verified · " +
+                        choice.draft +
+                        ". Both layouts match. Check the LEDs.",
+                    "Чтение подтвердило " +
+                        choice.draft +
+                        ". Обе раскладки совпали. Проверь подсветку.",
+                    "sent",
+                );
+                done.focus({ preventScroll: true });
+                feedback.scrollIntoView({ block: "nearest" });
             };
             const confirm = rgbButton(
                 "rgb-confirm",
-                "Confirm plan",
+                "Confirm and apply",
                 "Подтвердить запись",
                 (e) => {
                     if (
                         !(e instanceof MouseEvent) ||
                         !e.isTrusted ||
+                        e.detail > 1 ||
                         !plan ||
                         running ||
                         confirm.disabled ||
-                        !verified ||
-                        !ready.box.checked ||
-                        !accepted.box.checked ||
-                        !available()
+                        !verified
                     )
                         return;
                     if (
-                        plan.action === "apply" &&
-                        (!valid() ||
-                            plan.draft !== hex.value.toUpperCase() ||
-                            plan.draft !== pick.value.toUpperCase())
-                    ) {
-                        discard();
-                        sync();
-                        availability();
-                        return;
-                    }
-                    void perform(plan);
+                        !eligible() ||
+                        (plan.action === "apply" && !matchesDraft(plan.draft))
+                    )
+                        return stale();
+                    return execute(plan);
                 },
             );
-            ready.box.onchange = (e) => {
-                if (!e.isTrusted) ready.box.checked = false;
-                discard();
-                live = null;
-                bridge.invalidatePrivateReview();
-                sync();
-                availability();
-            };
-            accepted.box.onchange = (e) => {
-                if (!e.isTrusted || !verified) accepted.box.checked = false;
-                sync();
-            };
+            confirm.setAttribute(
+                "aria-describedby",
+                "rgb-summary rgb-steps rgb-risk rgb-assent",
+            );
+            for (const { box } of [ready, auto])
+                box.onchange = (e) => {
+                    if (running) return interrupt();
+                    if (!e.isTrusted) box.checked = false;
+                    if (box === ready.box) admitted = box.checked;
+                    else autoConsent = box.checked;
+                    if (admitted && autoConsent) {
+                        setup.open = false;
+                        setupLabel.focus({ preventScroll: true });
+                    }
+                    discard();
+                    live = null;
+                    bridge.invalidatePrivateReview();
+                    sync();
+                    availability();
+                };
             const done = rgbButton("rgb-close", "Close", "Закрыть", () => {
                 if (!running) close();
             });
@@ -674,7 +758,15 @@ export function openRgb(modal, opener, onStop) {
                 bridge.invalidatePrivateReview();
                 discard();
                 live = null;
-                ready.box.checked = false;
+                admitted = ready.box.checked = false;
+                autoConsent = auto.box.checked = false;
+                setup.open = true;
+                if (running)
+                    message(
+                        "Stopping… Waiting for the result.",
+                        "Останавливаем операцию… Ждём результат.",
+                        "progress",
+                    );
                 sync();
                 if (!running && interrupted && !lastRgbWarning)
                     return stop(
@@ -844,13 +936,28 @@ export function openRgb(modal, opener, onStop) {
                 warning,
                 diffs,
                 backup,
-                accepted.wrap,
+                assent,
                 cancel,
                 confirm,
             );
             buttons.append(halt, done);
-            actions.append(apply, red);
-            panel.append(about, ready.wrap, read, facts, seenRow, actions);
+            actions.append(apply);
+            panel.append(setup, actions);
+            more.append(
+                rgbText(
+                    "summary",
+                    "Device details and original red",
+                    "Данные устройства и исходный красный",
+                ),
+                facts,
+                seenRow,
+                rgbText(
+                    "p",
+                    "Apply color targets preset 2, even for #FF0000. Selecting original red uses preset 1 without replacing a color.",
+                    "«Применить цвет» меняет цвет №2 даже для #FF0000. Исходный красный выбирается на позиции 1 без изменения палитры.",
+                ),
+                red,
+            );
             group.append(modes, colors, swatches);
             const line = row("rgb-line");
             line.append(preview, demo);
@@ -862,6 +969,7 @@ export function openRgb(modal, opener, onStop) {
                 panel,
                 feedback,
                 check,
+                more,
                 receipt,
                 manager,
                 buttons,

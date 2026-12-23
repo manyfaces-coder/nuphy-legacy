@@ -21,12 +21,8 @@ export function reviewStatic(plan, live, summary, order, warning) {
         from + " → " + (plan.action === "red" ? "#FF0000" : plan.draft);
     localizedText(
         summary,
-        "Expected light · " +
-            transition +
-            " · " +
-            n +
-            (n === 1 ? " write" : " writes"),
-        "Ожидаемый свет · " + transition + " · Записей настроек — " + n,
+        "Static · " + transition + " · " + n + (n === 1 ? " write" : " writes"),
+        "Постоянный свет · " + transition + " · Записей настроек — " + n,
     );
     const replacement = " · " + live.stored + " → " + plan.draft;
     order.replaceChildren(
@@ -41,8 +37,8 @@ export function reviewStatic(plan, live, summary, order, warning) {
     );
     const risk = plan.replace
         ? [
-              "Preset 2 may be replaced permanently. A partial change can leave red selected. This sequence has no physical test.",
-              "Цвет №2 может измениться навсегда. При остановке может остаться красный. На клавиатуре эта последовательность не проверена.",
+              "Preset 2 may be replaced permanently. A partial change can leave red selected.",
+              "Цвет №2 может измениться навсегда. При остановке может остаться красный.",
           ]
         : ["No palette write is planned.", "Запись палитры не предусмотрена."];
     localizedText(
@@ -111,6 +107,16 @@ export function stopMessage(en, ru) {
     ];
 }
 export function uncertainMessage(result, plan) {
+    if (!result.dispatched)
+        return stopMessage(
+            "Could not verify the device before writing. No settings write. Device state uncertain.",
+            "Не удалось проверить устройство перед записью. Записи настроек не было. Состояние неизвестно.",
+        );
+    if (result.stage === "receipt" && result.verified === plan.steps.length)
+        return stopMessage(
+            "Device checks passed. Receipt storage unconfirmed. Outcome uncertain. Export the receipt.",
+            "Проверки устройства пройдены. Сохранение отчёта не подтверждено. Результат неизвестен. Экспортируй отчёт.",
+        );
     const details = [0, 1].map((lang) => {
         const label = (n) =>
             n && plan?.steps[n - 1]

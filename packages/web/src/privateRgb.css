@@ -27,8 +27,9 @@
     margin: 0;
 }
 .rgb-plate {
-    margin: 1rem auto 0.8rem;
-    padding: 3.3% 3.5% 4.6%;
+    margin: 0.75rem auto 0;
+    max-width: 38rem;
+    padding: 2.2% 2.5% 3%;
     border-radius: 1rem;
     background: #14161a;
 }
@@ -89,7 +90,8 @@
 }
 .rgb-line {
     min-height: 2.5rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0.25rem;
+    justify-content: center;
 }
 .rgb-card .rgb-caption,
 #rgb-status {
@@ -258,7 +260,7 @@
 }
 .rgb-live .rgb-actions {
     margin-top: 0;
-    justify-content: start;
+    justify-content: flex-end;
 }
 .rgb-live > .button,
 .rgb-backup > .button {
@@ -311,4 +313,53 @@
 .rgb-live,
 .rgb-backup {
     grid-template-columns: minmax(0, 1fr);
+}
+
+.rgb-card #rgb-status[data-result="progress"] {
+    color: var(--accent-text);
+    font-weight: 700;
+}
+.rgb-card .rgb-tick {
+    font-size: 0.93rem;
+}
+.rgb-card .rgb-tick label {
+    cursor: pointer;
+}
+.rgb-card .rgb-review {
+    background: var(--chip);
+}
+.rgb-card #rgb-assent {
+    font-weight: 600;
+}
+.rgb-card #rgb-apply {
+    min-width: 10rem;
+}
+.rgb-card #rgb-options[open] > * + * {
+    margin-top: 0.75rem;
+}
+.rgb-card summary:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+}
+@media (max-width: 580px) {
+    .rgb-card #rgb-apply {
+        width: 100%;
+        min-width: 0;
+    }
+    .rgb-card .rgb-review > * {
+        min-width: 0;
+    }
+}
+
+.rgb-card .rgb-setup {
+    margin: 0;
+}
+.rgb-setup .rgb-tick {
+    margin-top: 0.7rem;
+}
+@media (min-width: 581px) {
+    .rgb-live:has(.rgb-setup:not([open])) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+    }
 }
