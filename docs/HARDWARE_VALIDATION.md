@@ -2,7 +2,21 @@
 
 **One owner-reported Air75 V1 read-only check.** Development through [Task 05](reports/task-05.md) used simulated devices and existing fixtures. On December 16, 2026, the owner reported that revision `e2a8abc` connected over wired USB, downloaded a JSON snapshot and passed the app's offline check. Test procedure: macOS, local web app in Chrome; exact OS, browser and firmware versions not recorded. No hardware writing, verification of the two modes' identities, or restoration was tested. File integrity cannot establish response freshness or physical state. [Task 04](reports/task-04.md) verified reconstruction of both captured payloads offline. Full GET headers, mode identity and physical restoration remain unverified. Do not run the historical Nupsi procedure against this preview. The [upstream record](../VALIDATION.md) documents a different build.
 
+## Task 15B
+
+**Accepted Task 15 checkpoint.** The owner reported an independent **PASS** for 15B and confirmed that no additional physical testing is required. The separate 15B audit text was unavailable at checkpoint time. This verdict leaves the [original 15A audit](reports/AUDIT-15A.md) at **CONDITIONAL PASS** and the inherited L1 limitation open. The normal build remains read-only. Hardware writes remain experimental and confined to the separate private local build.
+
+2026-12-24 · Private presentation changes only. The ten named swatches supply literal RGB values to the existing local draft. Screens and keyboard LEDs can look different. The initial fifth swatch is independent of any device observation. Emulator checks only. No 15B physical approval.
+
 ## Task 15A
+
+**Independent audit · CONDITIONAL PASS.** AUDIT-15A.md reviewed the private Mac ZIP with SHA-256 `e9d6676719d528a9a0dbe9f32fb3dfdf3496e47c1570e0659ec154aec8dee954`. It approved a single conditional owner-operated acceptance check. The review itself used synthetic evidence. [L1 remains open](KNOWN_ISSUES.md#static-activation--14f14d).
+
+**Subsequent owner acceptance · conditions fulfilled.** For 15A at `e93ae5a` the owner confirmed the physical change from #0080FF to #FF8000 on the wired Air75 V1, three verified settings writes, four matching comparisons of both layouts, successful closure and normal physical input. Immediate and recovered JSON exports matched after a full browser restart. This is the owner's report, separate from the unchanged independent verdict. Exact firmware, OS and browser versions for the physical check are unreported.
+
+**Outside the audit.** The owner also reported successful use of several arbitrary HEX colors. Those observations were not independently verified. The later visible green light establishes no internal position, stored value or current device state.
+
+### Original 15A development record
 
 2026-12-24 · Private UI only, based on checkpoint-14f14d. Offline emulator with a synthetic wired Air75 V1 and Mac-switch attestation. Firmware unknown. No device access or physical approval. Public remains read-only.
 

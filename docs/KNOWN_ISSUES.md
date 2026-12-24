@@ -18,7 +18,7 @@ Optional localized connection details distinguish failures observable in the cur
 
 ## Static activation · 14F14D
 
-**Low · Legacy receipt display.** The display issue for older receipts identified in `AUDIT-14F14D.md` remains open. Keep the original export for comparison. The [successful 14F14D owner check](HARDWARE_VALIDATION.md#task-14f14d) covers a new receipt.
+**Low L1 · Legacy receipt display.** As documented again in the 15A audit, a pre-14F14C single-key receipt without an attempt ID can appear successful without the later storage acknowledgment. The owner’s new 15A exports do not resolve this limitation. The display issue for older receipts identified in `AUDIT-14F14D.md` remains open. Keep the original export for comparison. The [successful 14F14D owner check](HARDWARE_VALIDATION.md#task-14f14d) covers a new receipt.
 
 ### Earlier observations through 14F14C
 

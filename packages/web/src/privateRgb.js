@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Task 15A · 2026-12-24. Private entry only. The visual preview never uses keyboard events.
 import { createAir75LandingView } from "./air75LandingView.js";
-import { localizedText } from "./uiLanguage.js";
+import { bindLanguage, localizedText } from "./uiLanguage.js";
 import * as bridge from "./privateBridge.ts";
 import {
     reviewStatic,
@@ -23,7 +23,20 @@ const rgbButton = (id, en, ru, action) => {
     button.onclick = action;
     return button;
 };
-let rgbMemory = { effect: 1, color: "#51E1C2" };
+// 15B · Screen swatches and draft values use the same unmodified RGB triplets.
+const presets = [
+    ["#FF0000", "Red", "Красный"],
+    ["#FF8000", "Orange", "Оранжевый"],
+    ["#FFFF00", "Yellow", "Жёлтый"],
+    ["#00FF00", "Green", "Зелёный"],
+    ["#00FFFF", "Cyan", "Бирюзовый"],
+    ["#0080FF", "Light Blue", "Голубой"],
+    ["#0000FF", "Blue", "Синий"],
+    ["#8000FF", "Purple", "Фиолетовый"],
+    ["#FF0080", "Pink", "Розовый"],
+    ["#FFFFFF", "White", "Белый"],
+];
+let rgbMemory = { effect: 1, color: presets[4][0] };
 let rgbVisible = false;
 let lastRgbWarning = null;
 
@@ -245,8 +258,8 @@ export function openRgb(modal, opener, onStop) {
                 if (solid)
                     update(
                         preview,
-                        "Draft preview · Static",
-                        "Черновик · Постоянный свет",
+                        "Static draft · LED colors may differ",
+                        "Черновик постоянного света · Цвет светодиодов может отличаться",
                     );
                 else
                     update(
@@ -286,11 +299,7 @@ export function openRgb(modal, opener, onStop) {
                                   "Position " + (live.index + 1),
                                   "Позиция " + (live.index + 1),
                               ];
-                    update(
-                        selected,
-                        "Last read · " + pos[0],
-                        "Последнее чтение · " + pos[1],
-                    );
+                    update(selected, pos[0], pos[1]);
                 }
                 const blocked = !eligible() || running || !!plan;
                 red.disabled = blocked;
@@ -396,25 +405,18 @@ export function openRgb(modal, opener, onStop) {
             );
             editing.push(stat, react);
             modes.append(stat, react);
-            const palette = [
-                "#FF5140",
-                "#FF962B",
-                "#FFD43D",
-                "#6FE271",
-                "#51E1C2",
-                "#46B9FF",
-                "#586BFF",
-                "#AC71FF",
-                "#FF69AC",
-                "#FFFFFF",
-            ].map((color, index) => {
+            const palette = presets.map(([color, en, ru], index) => {
                 const swatch = rgbButton(
                     "rgb-swatch-" + index,
                     color,
                     color,
                     () => change(rgbMemory.effect, color),
                 );
-                swatch.setAttribute("aria-label", color);
+                bindLanguage(swatch, (locale) => {
+                    const name = (locale === "ru" ? ru : en) + " · " + color;
+                    swatch.title = name;
+                    swatch.setAttribute("aria-label", name);
+                });
                 swatch.style.setProperty("--tone", color);
                 swatches.append(swatch);
                 editing.push(swatch);

@@ -207,8 +207,8 @@ function showRgbStop(reason) {
 function banner(app, modal) {
     const note = make(
         "aside",
-        "Private beta 15A · Wired Air75 V1 only. Editing does not write. A separately confirmed action can change the physical keyboard.",
-        "Приватная бета 15A · Только проводная Air75 V1. Правки черновика не записываются. Отдельно подтверждённая операция может изменить физическую клавиатуру.",
+        "Private beta 15B · Wired Air75 V1 only. Editing does not write. A separately confirmed action can change the physical keyboard.",
+        "Приватная бета 15B · Только проводная Air75 V1. Правки черновика не записываются. Отдельно подтверждённая операция может изменить физическую клавиатуру.",
     );
     note.className = "private-banner";
     resultNode = id(document.createElement("p"), "private-result");

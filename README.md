@@ -12,7 +12,11 @@ Open **NuPhy-14F8-Rehearsal.html** directly to compare two Static requests and r
 
 The [standalone reader](docs/reports/task-14f5.md) simulates profile and palette reads and compares existing local response pairs. With development dependencies installed, run `pnpm build:rgb-reader` followed by `node packages/core/diagnostic/dist/cli.js demo`. Neither app bundle includes this tool. [Physical acquisition remains blocked](docs/reports/task-14f5-safety.md).
 
-## Private local beta · 15A
+## Private local beta · 15B
+
+The ten swatches use the HEX shown in their tooltips. Selecting one only edits the draft. The colors are uncalibrated and LEDs may look different.
+
+**15A acceptance.** The [independent audit](docs/HARDWARE_VALIDATION.md#task-15a) remains **CONDITIONAL PASS** with L1 open. The owner subsequently met the physical conditions for #0080FF → #FF8000 with three verified writes, four matching layout comparisons, clean closure, normal input and identical JSON receipts after a full restart. Additional arbitrary HEX observations were outside the audit. Visible green does not establish internal state.
 
 **Offline review only. A physical test requires separate independent approval.** The new Static workflow reuses the [14F14D safeguards](docs/HARDWARE_VALIDATION.md#task-15a). Reaction remains a diagram preview.
 
