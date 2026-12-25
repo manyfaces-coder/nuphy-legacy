@@ -8,7 +8,7 @@ Use a desktop browser with WebHID for wired USB. Owner observations cover Chrome
 
 ![Air75 V1 with the Mac layout and USB connection controls](docs/screenshots/en-home.png)
 
-*Public start screen showing an example layout. [See the editor, guide and private RGB preview](docs/SCREENSHOTS.md).*
+*Public start screen with an emulated Air75 V1. [See the editor, guide and private RGB preview](docs/SCREENSHOTS.md).*
 
 ## What you can do
 
@@ -20,7 +20,7 @@ Use a desktop browser with WebHID for wired USB. Owner observations cover Chrome
 
 ## Quick start
 
-From the repository root with Node.js **22.14.0** and pnpm **12.29.0**, run
+With Node.js **22.14.0**, pnpm **12.29.0** and Python 3 installed, run these commands from the repository root
 
 ```sh
 pnpm install --frozen-lockfile
@@ -38,6 +38,8 @@ If the chooser or read fails, check the connection details and leave browser sec
 
 ## Origins and contributions
 
-Derived from [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors, building on [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors. NuPhy Legacy adapted the existing editor and protocol work with Air75 layout corrections, a bilingual offline guide, snapshot validation, draft safeguards, controlled restore and RGB, diagnostics, emulator tests, recoverable receipts and separate build capabilities. [Changes and evidence](docs/README.md#project-contributions).
+The editor is based on [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors. [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors provided protocol and native implementation references. NuPhy Legacy adds Air75 layout corrections, the bilingual offline guide, backup checks and separate public and experimental private builds. [Project contributions](docs/README.md#project-contributions).
+
+AI agents assisted with implementation. Two independent AI reviewers assessed the Task 16 changes. The owner set requirements, made acceptance decisions and performed the documented physical checks. [Independent review](docs/reports/AUDIT-17.md) · [Owner validation](docs/HARDWARE_VALIDATION.md#task-15a).
 
 Unofficial and unaffiliated with NuPhy Studio. NuPhy® is its trademark. Modified for NuPhy Legacy, December 2026. [GPL-3.0-or-later](LICENSE), without warranty. [Third-party notices](packages/web/public/preview-notices.html).

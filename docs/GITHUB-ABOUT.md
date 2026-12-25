@@ -2,11 +2,11 @@
 
 Suggested English description:
 
-> Unofficial NuPhy Air75 V1 web configurator and bilingual shortcut guide. Look up keys offline, compare local profiles and inspect read-only keymap snapshots.
+> Unofficial open-source web configurator and offline guide for NuPhy Air75 V1. Based on Nupsi. English & Russian.
 
 Вариант на русском:
 
-> Неофициальный конфигуратор NuPhy Air75 V1 и справочник сочетаний на русском и английском. Справочник и сравнение локальных файлов работают без клавиатуры.
+> Неофициальный веб-конфигуратор с открытым исходным кодом и автономный справочник для NuPhy Air75 V1. Основан на Nupsi. На английском и русском.
 
 Suggested topics (choose those useful to readers):
 
