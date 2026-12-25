@@ -156,6 +156,6 @@ The owner reported a passive size check on the wired Air75 V1 on December 17, 20
 
 Start with existing logs. Record the exact app revision, OS, browser, model, firmware if independently confirmed, USB connection, mode, effect, color, timing and client count. Do not collect typed input, device serials or private profiles.
 
-First reproduce the operation sequence with a fake transport and log each stage, elapsed time, report ID and length, exception and close outcome. For any later authorized physical comparison, use a single client and a stable direct connection. Confirm reads and backup integrity before considering one approved lighting action. Stop at the first failure. Compare the trace against a successful one before proposing a change. See [known issues](KNOWN_ISSUES.md#rgb-failure).
+First reproduce the operation sequence with a fake transport and log each stage, elapsed time, report ID and length, exception and close outcome. For any later authorized physical comparison, use a single client and a stable direct connection. Confirm reads and backup integrity before considering one approved lighting action. Stop at the first failure. Compare the trace against a successful one before proposing a change. See [known issues](KNOWN_ISSUES.md#historical-rgb-failure).
 
 Add future records with date, operator, build, environment, scope of authorization, expected result, observed result, readback evidence and remaining unknowns.

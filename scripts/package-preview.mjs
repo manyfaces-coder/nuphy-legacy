@@ -55,7 +55,13 @@ if (existsSync(output))
 function checkSourceTree(dir) {
     for (const name of readdirSync(dir)) {
         if (
-            [".git", "node_modules", "dist", ".DS_Store"].includes(name) ||
+            [
+                ".git",
+                "node_modules",
+                "dist",
+                "dist-private",
+                ".DS_Store",
+            ].includes(name) ||
             name.startsWith(".env")
         ) {
             throw new Error(
