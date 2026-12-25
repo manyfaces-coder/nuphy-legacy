@@ -29,4 +29,6 @@ Start with [hardware policy and observations](HARDWARE_VALIDATION.md) and [known
 
 ## Historical reports and audits
 
-[All reports](reports/) include the [foundation](reports/task-03.md), [first preview](reports/first-web-preview.md), [earlier RGB work](reports/task-14.md) and [15A independent report](reports/AUDIT-15A.md). Read each in its original scope. The 15A verdict remains **CONDITIONAL PASS**. The owner later fulfilled the physical conditions. The owner accepted 15B and reported a PASS, but no independent 15B report is available here. L1 remains open.
+[All reports](reports/) include the [foundation](reports/task-03.md), [first preview](reports/first-web-preview.md), [earlier RGB work](reports/task-14.md) and [15A independent report](reports/AUDIT-15A.md). Read each in its original scope. The 15A verdict remains **CONDITIONAL PASS**. The owner later fulfilled the physical conditions. The [independent 15B audit](reports/AUDIT-15B.md) records PASS for the presentation increment, subsequently accepted by the owner. L1 remains open.
+
+The [Task 17 audit](reports/AUDIT-17.md) records PASS for committing the reviewed Task 16 changes and CONDITIONAL PASS for release readiness. The implementation agent reported 630 passing tests in 28 files. Task 17 reviewed that log. Its independent checks included lint, builds and comparison with the 15B outputs. See the [technical report](reports/AUDIT-17-TECHNICAL.md) and [product report](reports/AUDIT-17-PRODUCT.md).

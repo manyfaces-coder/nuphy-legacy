@@ -19,15 +19,19 @@
 ## Pending owner decisions
 
 - [ ] Choose version, scope, host or downloadable archive and release timing. Approve the project name, compatibility wording, notices and source delivery.
-- [ ] Review the first GitHub-hosted CI result after an authorized push or PR. The badge has no verified hosted result yet.
-- [ ] Keep the experimental hardware build local unless separately authorized. Decide whether the missing 15B audit artifact should be obtained for the evidence archive.
+- [ ] Verify successful GitHub-hosted CI for the exact proposed release revision.
+- [ ] Keep the experimental hardware build local unless separately authorized.
+
+- [ ] From a clean export of the approved revision, extract the final read-only ZIP and its embedded corresponding-source archive. Check both inventories, licenses, build information, checksums, bilingual guide, startup instructions and working source and notice downloads. The packager checks directory names and may miss renamed private outputs.
+- [ ] For a hosted site, check the approved HTTPS base and prefix, language routes and anchors, fonts, canonical and alternate URLs, sitemap and required headers on the actual host.
+- [ ] Obtain separate owner approval for the verified public package and publication. The [Task 17 publication gates](docs/reports/AUDIT-17.md) apply to tagging, releases and deployment.
 
 ## Known limitations
 
 - WebHID requires a compatible desktop browser, user permission, a secure context and wired USB. Windows and Linux physical support is unverified. A Mac/Windows layout selector does not identify the host OS.
 - A refused chooser, ambiguous device, unsupported descriptor or incomplete read can block editing. Inspect connection details. Never bypass OS or browser protections.
 - [L1](docs/KNOWN_ISSUES.md) affects legacy receipt display. Storage loss can remove history. Matching bytes cannot prove device freshness, LED appearance, permanence or recovery. On uncertainty stop and retain evidence.
-- [15A](docs/reports/AUDIT-15A.md) remains CONDITIONAL PASS with subsequent owner acceptance. 15B has owner acceptance and an owner-reported PASS without a separate report.
+- [15A](docs/reports/AUDIT-15A.md) remains CONDITIONAL PASS with subsequent owner acceptance. The [independent 15B PASS](docs/reports/AUDIT-15B.md) covers the presentation increment.
 
 ## Optional improvements after release
 

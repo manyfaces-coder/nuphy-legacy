@@ -4,7 +4,7 @@
 
 ## Task 15B
 
-**Accepted Task 15 checkpoint.** The owner reported an independent **PASS** for 15B and confirmed that no additional physical testing is required. The separate 15B audit text was unavailable at checkpoint time. This verdict leaves the [original 15A audit](reports/AUDIT-15A.md) at **CONDITIONAL PASS** and the inherited L1 limitation open. The normal build remains read-only. Hardware writes remain experimental and confined to the separate private local build.
+**Accepted Task 15 checkpoint.** The [independent 15B audit](reports/AUDIT-15B.md) records **PASS for the presentation increment**. The reviewers checked the canonical presets and the confirmed arbitrary-color workflow on an emulator. The owner accepted this increment. This verdict leaves the [original 15A audit](reports/AUDIT-15A.md) at **CONDITIONAL PASS** and the inherited L1 limitation open. The normal build remains read-only. Hardware writes remain experimental and confined to the separate private local build.
 
 2026-12-24 · Private presentation changes only. The ten named swatches supply literal RGB values to the existing local draft. Screens and keyboard LEDs can look different. The initial fifth swatch is independent of any device observation. Emulator checks only. No 15B physical approval.
 
