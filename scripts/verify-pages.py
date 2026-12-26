@@ -8,7 +8,7 @@ import sys
 import tarfile
 import zipfile
 
-ZIP_SHA256 = "3d70cbec656edb7b3f88b6e96301edd95bd9080c94b69e8e2d316baa77f8ae2e"
+ZIP_SHA256 = "8fddf52fd333cfc30fb704b7bb03f8bfcb90e954036d09a609879efea2d32f69"
 BASE = "https://manyfaces-coder.github.io/nuphy-legacy/"
 SOURCE = "nuphy-legacy-source.tar.gz"
 
@@ -34,7 +34,6 @@ def source_files(data):
 
 
 def hosted_files(expected):
-    del expected["START-HERE.txt"]
     canonical = f'      <link rel="canonical" href="{BASE}">\n'
     head = b"    </head>"
     expected["index.html"] = expected["index.html"].replace(head, canonical.encode() + head)
