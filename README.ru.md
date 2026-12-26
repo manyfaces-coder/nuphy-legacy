@@ -6,7 +6,7 @@
 
 Для работы по USB нужен настольный браузер с WebHID. Владелец проверял отдельные функции в Chrome и Яндекс Браузере на macOS. В Chromium на Linux использовали эмулятор. Работа с реальной клавиатурой в Windows и Linux не подтверждена.
 
-[Скачать бета-версию](https://github.com/manyfaces-coder/nuphy-legacy/releases/tag/v0.10.0-beta.1)
+[Скачать бета-версию](https://github.com/manyfaces-coder/nuphy-legacy/releases/tag/v0.10.0-beta.2)
 
 [**Открыть веб-приложение**](https://manyfaces-coder.github.io/nuphy-legacy/) · [Справочник EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Справочник RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
 
