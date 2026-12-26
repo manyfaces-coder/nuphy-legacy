@@ -8,7 +8,7 @@
 
 [Скачать бета-версию](https://github.com/manyfaces-coder/nuphy-legacy/releases/tag/v0.10.0-beta.1)
 
-**Планируется · ждём проверки сайта** · [Веб-приложение](https://manyfaces-coder.github.io/nuphy-legacy/) · [Справочник EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Справочник RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
+[**Открыть веб-приложение**](https://manyfaces-coder.github.io/nuphy-legacy/) · [Справочник EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Справочник RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
 
 ![Air75 V1 с раскладкой Mac и кнопкой подключения по USB](docs/screenshots/ru-home.png)
 

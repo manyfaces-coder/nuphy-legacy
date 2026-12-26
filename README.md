@@ -8,7 +8,7 @@ Use a desktop browser with WebHID for wired USB. Owner observations cover Chrome
 
 [Download beta](https://github.com/manyfaces-coder/nuphy-legacy/releases/tag/v0.10.0-beta.1)
 
-**Planned · awaiting hosting verification** · [Web app](https://manyfaces-coder.github.io/nuphy-legacy/) · [Guide EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Guide RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
+[**Open web app**](https://manyfaces-coder.github.io/nuphy-legacy/) · [Guide EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Guide RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
 
 ![Air75 V1 with the Mac layout and USB connection controls](docs/screenshots/en-home.png)
 
