@@ -6,6 +6,10 @@ An unofficial, local-first keyboard editor and shortcut guide for the **original
 
 Use a desktop browser with WebHID for wired USB. Owner observations cover Chrome and Yandex Browser on macOS. Linux Chromium checks used an emulator. Physical Windows and Linux support remains unverified.
 
+[Download beta](https://github.com/manyfaces-coder/nuphy-legacy/releases/tag/v0.10.0-beta.1)
+
+**Planned · awaiting hosting verification** · [Web app](https://manyfaces-coder.github.io/nuphy-legacy/) · [Guide EN](https://manyfaces-coder.github.io/nuphy-legacy/en/air75-v1/) · [Guide RU](https://manyfaces-coder.github.io/nuphy-legacy/ru/air75-v1/)
+
 ![Air75 V1 with the Mac layout and USB connection controls](docs/screenshots/en-home.png)
 
 *Public start screen with an emulated Air75 V1. [See the editor, guide and private RGB preview](docs/SCREENSHOTS.md).*

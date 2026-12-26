@@ -1,0 +1,69 @@
+name: Reviewed public beta on Pages
+on:
+    workflow_dispatch:
+
+permissions: {}
+concurrency:
+    group: github-pages
+    cancel-in-progress: false
+
+jobs:
+    package:
+        if: github.repository == 'manyfaces-coder/nuphy-legacy' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+        env:
+            RELEASE_SHA: 6a4ce07a66731cc4acd5195becbb1794d4d0294b
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+                  sparse-checkout: scripts
+                  path: control
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  ref: ${{ env.RELEASE_SHA }}
+                  persist-credentials: false
+                  path: release
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version-file: release/.nvmrc
+                  package-manager-cache: false
+            - name: Populate the frozen dependency store outside the export
+              working-directory: release
+              run: |
+                  test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+                  npm install --global "$(node -p 'require("./package.json").packageManager')"
+                  pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/store"
+            - name: Package the clean release export
+              shell: bash
+              env:
+                  NUPHY_PUBLIC_BASE_URL: https://manyfaces-coder.github.io/nuphy-legacy/
+              run: |
+                  mkdir "$RUNNER_TEMP/source"
+                  git -C release archive "$RELEASE_SHA" | tar -xf - -C "$RUNNER_TEMP/source"
+                  node "$RUNNER_TEMP/source/scripts/package-preview.mjs" "$RUNNER_TEMP/source" "$RUNNER_TEMP/site" "$RELEASE_SHA" "$RUNNER_TEMP/store"
+            - name: Verify against the audited portable release
+              run: |
+                  curl --fail --silent --show-error --location --proto '=https' \
+                    https://github.com/manyfaces-coder/nuphy-legacy/releases/download/v0.10.0-beta.1/NuPhy-Legacy-v0.10.0-beta.1-public.zip \
+                    --output "$RUNNER_TEMP/public.zip"
+                  python3 control/scripts/verify-pages.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/public.zip"
+            - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+              with:
+                  path: ${{ runner.temp }}/site
+    deploy:
+        needs: package
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.publish.outputs.page_url }}
+        steps:
+            - id: publish
+              uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
