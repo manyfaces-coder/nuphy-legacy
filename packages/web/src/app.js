@@ -21,6 +21,7 @@ import "@fontsource/nunito/500.css";
 import "@fontsource/nunito/800.css";
 import "./app.css";
 import "./editor.css";
+import { installHelp } from "./contextHelp.js";
 
 import { ConnectionAttempt } from "./connection.js";
 import { LIGHTING_EFFECTS } from "@nuphy-legacy/core";
@@ -1041,10 +1042,6 @@ function disabledWriteButton(en, ru = en) {
     control.disabled = true;
     return bindLanguage(control, (locale) => {
         control.textContent = locale === "ru" ? ru : en;
-        control.title =
-            locale === "ru"
-                ? "Запись настроек на клавиатуру отключена."
-                : bridge.WRITES_DISABLED;
     });
 }
 
@@ -1692,6 +1689,7 @@ function openProfilePreview(event) {
         field(
             title,
             n("select", (select) => {
+                select.dataset.comparison = title;
                 for (const [value, label] of options) {
                     select.appendChild(
                         n("option", (option) => {
@@ -2107,6 +2105,7 @@ function openReadDiagnostics(event) {
                 },
                 "button primary",
             );
+            run.classList.add("read-run");
             const updateSelection = () => {
                 if (run.disabled) return;
                 startMac.disabled = both.checked;
@@ -2258,7 +2257,6 @@ function themeControl() {
         bindLanguage(control, (locale) => {
             const label = locale === "ru" ? "Сменить тему" : "Toggle theme";
             control.setAttribute("aria-label", label);
-            control.title = label;
         });
         control.onclick = () => {
             explicitTheme =
@@ -3445,24 +3443,12 @@ function renderKeyEditor(container, key, alt) {
                             String(currentRemap.raw),
                         );
                         pickerButton.textContent = rawLabel;
-                        bindLanguage(pickerButton, (locale) => {
-                            pickerButton.title =
-                                locale === "ru"
-                                    ? "Сырое значение. Выбери код клавиши, чтобы заменить его"
-                                    : "Raw value — choose a keycode to replace it";
-                        });
                     } else {
                         pickerButton.setAttribute("data-value", value);
                         pickerButton.textContent = formatPreviewKey(
                             value,
                             mode,
                         );
-                        bindLanguage(pickerButton, (locale) => {
-                            pickerButton.title =
-                                locale === "ru"
-                                    ? "Выбрать код клавиши"
-                                    : "Choose a keycode";
-                        });
                     }
                     pickerButton.onclick = () => openKeycodePicker(alt);
                 }),
@@ -3613,6 +3599,7 @@ function remapResetButton(key, id, name, alt) {
     control.id = alt ? "editor-reset-alt" : "editor-reset";
     control.disabled =
         !canUndo && !Object.hasOwn(window.config.getRemap(mode), id);
+    if (canUndo) control.dataset.undo = "";
     bindLanguage(control, (locale) => {
         const labels = resetWords[locale];
         const target = describeKeycapRemap(effectiveEntry(key, alt), mode);
@@ -3625,7 +3612,6 @@ function remapResetButton(key, id, name, alt) {
                     ? "Убрать переназначение"
                     : "Remove assignment"
                 : title;
-        control.title = canUndo ? labels.removed : labels.help;
         control.setAttribute("aria-label", `${control.innerHTML}: ${name}`);
     });
     return control;
@@ -3739,11 +3725,6 @@ function renderActionBar() {
         bindLanguage(revert, (lc) => {
             revert.textContent =
                 lc === "ru" ? "Отменить все правки" : "Undo all edits";
-            revert.title = edition
-                ? edition.undoNote[lc === "ru" ? 1 : 0]
-                : lc === "ru"
-                  ? "Вернуть обе раскладки к началу сеанса"
-                  : "Return both layouts to the start of this session";
         });
         const destination = n("div", (section) => {
             section.className = "draft-destination";
@@ -3988,6 +3969,57 @@ function buildTestArea() {
 
 // --- bootstrap ----------------------------------------------------------
 
+function showRoadmap(opener) {
+    modal(
+        (card, close) => {
+            card.classList.add("roadmap");
+            for (const [tag, en, ru] of [
+                ["h3", "What's next", "В планах"],
+                ["h4", "RGB Studio", "RGB Studio"],
+                [
+                    "p",
+                    "We want to build a visual lighting editor. Pick HEX or RGB colors for keys and groups, preview animations at different speeds and directions in the browser, and share lighting profiles.",
+                    "Хотим создать визуальный редактор подсветки. В нём можно будет выбирать цвета HEX и RGB для клавиш и групп, смотреть анимации в браузере, менять их скорость и направление и делиться профилями подсветки.",
+                ],
+                [
+                    "p",
+                    "Can the original Air75 V1 display per-key colors or custom animations? Both are unverified. We need to study the firmware and USB protocol.",
+                    "Поддерживает ли оригинальная Air75 V1 отдельные цвета клавиш и свои анимации? Пока это не подтверждено. Нужно изучить прошивку и протокол USB.",
+                ],
+                ["h4", "Other priorities", "Другие задачи"],
+                [
+                    "p",
+                    "Explore safe settings writes, improve backups, recovery and accessibility, test real keyboards on Windows and Linux, and review community suggestions.",
+                    "Изучить безопасную запись настроек, улучшить резервное копирование, восстановление и доступность, проверить работу клавиатуры в Windows и Linux и учесть предложения сообщества.",
+                ],
+            ]) {
+                card.appendChild(n(tag, (el) => localizedText(el, en, ru)));
+            }
+            card.appendChild(
+                n("div", (row) => {
+                    row.className = "modal-buttons";
+                    row.appendChild(
+                        n("a", (link) => {
+                            link.href =
+                                "https://github.com/manyfaces-coder/nuphy-legacy/blob/main/ROADMAP.md";
+                            link.target = "_blank";
+                            link.rel = "noopener noreferrer";
+                            localizedText(
+                                link,
+                                "Full roadmap on GitHub",
+                                "Все планы на GitHub",
+                            );
+                        }),
+                    );
+                    row.appendChild(editorButton("Close", "Закрыть", close));
+                }),
+            );
+        },
+        undefined,
+        { opener },
+    );
+}
+
 function projectFooter() {
     const footer = g(".preview-notices-link");
     if (!footer) return;
@@ -3996,6 +4028,14 @@ function projectFooter() {
     localizedText(notices, "Source and licenses", "Исходники и лицензии");
     const links = n("div", (list) => {
         list.className = "project-links";
+        list.appendChild(
+            n("button", (open) => {
+                open.type = "button";
+                open.setAttribute("aria-haspopup", "dialog");
+                localizedText(open, "What's next", "В планах");
+                open.onclick = () => showRoadmap(open);
+            }),
+        );
         for (const [label, href] of [
             ["GitHub", "https://github.com/manyfaces-coder/nuphy-legacy"],
             ["Nupsi", "https://github.com/apelleti/nupsi"],
@@ -4155,6 +4195,7 @@ function main() {
         });
     }
     render();
+    installHelp(edition?.help);
 }
 
 if (!edition || edition.isLocal()) main();

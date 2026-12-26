@@ -183,6 +183,7 @@ try {
     );
     for (const file of [
         "index.html",
+        "favicon.svg",
         "ru/air75-v1/index.html",
         "en/air75-v1/index.html",
         "guide-assets/guide.css",

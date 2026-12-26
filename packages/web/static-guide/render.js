@@ -132,6 +132,7 @@ export function renderGuide(lang, base = null, entries = guideEntries) {
 <title>${escape(u.title)} · NuPhy Legacy</title>
 <meta name="description" content="${escape(u.description)}">
 ${metadata(lang, base)}
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg">
 <link rel="stylesheet" href="../../guide-assets/guide.css">
 <script src="../../guide-assets/location.js" defer></script>
 </head><body>

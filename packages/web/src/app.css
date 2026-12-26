@@ -475,6 +475,34 @@ body > .preview-notices-link {
 .preview-notices-link .project-links a:hover {
     color: var(--accent-text);
 }
+.project-links button {
+    background: transparent;
+    border: 0;
+    padding: 4px 0;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+}
+.project-links button,
+.roadmap h4,
+.roadmap a {
+    color: var(--accent-text);
+}
+.project-links button:hover {
+    text-decoration: underline;
+}
+.modal-card.roadmap {
+    max-width: 35rem;
+    font-size: 0.95rem;
+}
+.roadmap h4 {
+    margin: 1em 0 0.3em;
+}
+.roadmap .modal-buttons {
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 1em;
+}
 /* --- workspace --- */
 
 .workspace {

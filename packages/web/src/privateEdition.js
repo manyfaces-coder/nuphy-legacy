@@ -3,6 +3,7 @@
 import * as bridge from "./privateBridge.ts";
 import { localizedText } from "./uiLanguage.js";
 import "./privateEdition.css";
+import { privateHelp } from "./privateHelp.js";
 import { rgbBar, openRgb } from "./privateRgb.js";
 
 const LIMIT = 65536;
@@ -609,6 +610,7 @@ function actions(section, ui) {
     section.append(apply, restore, hint);
 }
 export default {
+    help: privateHelp,
     openRgb: (modal, opener) => openRgb(modal, opener, showRgbStop),
     lightingHelp: [
         "Review a Static preset edit or preview Reaction offline.",

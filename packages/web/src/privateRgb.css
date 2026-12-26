@@ -366,3 +366,6 @@
         align-items: center;
     }
 }
+.rgb-card:has(#rgb-stop:not([hidden])) .help-button {
+    display: none;
+}

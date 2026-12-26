@@ -40,6 +40,10 @@ If the chooser or read fails, check the connection details and leave browser sec
 
 [Detailed instructions](docs/REFERENCE.md) · [Documentation](docs/README.md) · [Hardware evidence](docs/HARDWARE_VALIDATION.md) · [Known issues](docs/KNOWN_ISSUES.md) · [CI and development](docs/DEVELOPMENT.md)
 
+## Roadmap
+
+**RGB Studio** is our main goal for lighting design. We want to preview effects in the browser and share lighting profiles. Per-key colors and custom animations on the Air75 V1 remain unverified. [Explore the roadmap](ROADMAP.md).
+
 ## Origins and contributions
 
 The editor is based on [Nupsi](https://github.com/apelleti/nupsi) by Antoine Pelletier and contributors. [Nudelta](https://github.com/donn/nudelta) by Mohamed Gaber and contributors provided protocol and native implementation references. NuPhy Legacy adds Air75 layout corrections, the bilingual offline guide, backup checks and separate public and experimental private builds. [Project contributions](docs/README.md#project-contributions).
